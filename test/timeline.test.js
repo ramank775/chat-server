@@ -156,10 +156,11 @@ describe('timeline', () => {
     const old = await signupWithUsername(app, { phone: '+919300000007', username: 'tl_old' });
     app.connect(old, ravi);
     await post(old, { photos: [{ fileId: 'f-old' }], audience: [ravi.user_id] });
-    await app.server.timeline.sweepExpired(Date.now() - 24 * 60 * 60 * 1000);
+    const HOUR = 60 * 60 * 1000;
+    await app.server.timeline.sweepExpired(Date.now() + 23 * HOUR);
     assert.equal(body(await call(old, 'GET', '/timeline/posts/mine')).posts.length, 1,
-      'not yet');
-    await app.server.timeline.sweepExpired(Date.now() + 31 * 24 * 60 * 60 * 1000);
+      'a status lives 24 hours');
+    await app.server.timeline.sweepExpired(Date.now() + 25 * HOUR);
     assert.equal(body(await call(old, 'GET', '/timeline/posts/mine')).posts.length, 0);
     assert.deepEqual(app.fileDeletes.at(-1), { fileId: 'f-old', owner: old.user_id });
 

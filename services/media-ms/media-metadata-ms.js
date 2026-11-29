@@ -38,7 +38,7 @@ function parseOptions(argv) {
     '--timeline-retention-days <days>',
     'Delete a timeline photo a day after this many days (0 = keep forever)',
     (c) => Number(c),
-    30
+    1
   );
   // channel-ms' flag too, which deletes the albums
   cmd.option(

@@ -16,7 +16,8 @@ const { errorEnvelope } = require('../../helper');
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const SWEEP_EVERY_MS = 60 * 60 * 1000;
+// a post goes within 5 minutes of its 24 hours (decision 272)
+const SWEEP_EVERY_MS = 5 * 60 * 1000;
 const SWEEP_BATCH = 100;
 const PAGE = 50;
 const MAX_PAGE = 100;
@@ -40,7 +41,8 @@ function addTimelineOptions(cmd) {
       '--timeline-retention-days <days>',
       'Delete a timeline post, and its photos, this many days after it was posted',
       (c) => Number(c),
-      30
+      // a status lives 24 hours, like WhatsApp's (decision 272)
+      1
     )
     .option('--timeline-post-hour <count>', 'Timeline posts per user per hour', (c) => Number(c), 10)
     .option('--timeline-post-day <count>', 'Timeline posts per user per day', (c) => Number(c), 30);
