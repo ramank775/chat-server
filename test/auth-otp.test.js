@@ -253,8 +253,8 @@ describe('auth/otp', () => {
           { sessionId: challenge.sessionId },
           { $set: { resendAfter: new Date(Date.now() - 1000) } }
         );
-    // the send spent one of the phone's 5 an hour; 4 resends spend the rest
-    for (let i = 0; i < 4; i += 1) {
+    // the send spent one of the phone's 3 an hour; 2 resends spend the rest
+    for (let i = 0; i < 2; i += 1) {
       // eslint-disable-next-line no-await-in-loop
       await openWindow();
       // eslint-disable-next-line no-await-in-loop
@@ -290,5 +290,51 @@ describe('auth/otp', () => {
     });
     assert.equal(res.statusCode, 410);
     assert.equal(JSON.parse(res.payload).error.code, 'SESSION_EXPIRED');
+  });
+});
+
+describe('auth/otp per-person budgets (decision 279)', () => {
+  /** @type {Awaited<ReturnType<typeof startProfileMs>>} */
+  let app;
+
+  before(async () => {
+    app = await startProfileMs('profile_ms_test_otp_person', {
+      flags: ['--otp-rate-device-day=2', '--otp-rate-ip-hour=2']
+    });
+  });
+
+  after(async () => {
+    await app.stop();
+  });
+
+  const send = (phone, deviceId, ip) =>
+    app.inject({
+      method: 'POST',
+      url: '/auth/otp/send',
+      headers: { 'x-forwarded-for': ip },
+      payload: { phone, deviceId }
+    });
+  const refusal = (res) => {
+    assert.equal(res.statusCode, 429);
+    const { error } = JSON.parse(res.payload);
+    assert.equal(error.code, 'OTP_RATE_LIMITED');
+    return error;
+  };
+
+  test('one install gets 2 sends a day, whatever the number or network', async () => {
+    assert.equal((await send('+919000003001', 'dev-a', '203.0.113.1')).statusCode, 200);
+    assert.equal((await send('+919000003002', 'dev-a', '203.0.113.2')).statusCode, 200);
+    const error = refusal(await send('+919000003003', 'dev-a', '203.0.113.3'));
+    assert.equal(error.scope, 'device');
+    assert.match(error.message, /from this phone today/);
+  });
+
+  test('an IPv6 /64 is one network: rotating addresses in it does not help', async () => {
+    assert.equal((await send('+919000003011', 'dev-b', '2401:db8:1:2::a')).statusCode, 200);
+    assert.equal((await send('+919000003012', 'dev-c', '2401:db8:1:2:ffff::b')).statusCode, 200);
+    const error = refusal(await send('+919000003013', 'dev-d', '2401:db8:1:2::c'));
+    assert.equal(error.scope, 'ip');
+    assert.match(error.message, /from this network/);
+    assert.equal((await send('+919000003014', 'dev-e', '2401:db8:1:3::a')).statusCode, 200, 'the next /64 is another network');
   });
 });

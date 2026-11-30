@@ -77,9 +77,12 @@ async function startProfileMs(dbName, { seed, flags = [] } = {}) {
     '--gateway-endpoint=http://gateway.invalid',
     '--notification-ms-endpoint=http://notification-ms.invalid',
     '--media-ms-endpoint=http://media-ms.invalid',
-    // every injected request shares one remote address, so the per IP OTP budget
-    // would be a cross test file limit. Per phone budgets stay at their defaults.
+    // every injected request shares one remote address, so the per IP OTP budgets
+    // would be a cross test file limit, and the tests reuse a few deviceIds.
+    // Per phone budgets stay at their defaults.
     '--otp-rate-ip-hour=100000',
+    '--otp-rate-ip-day=100000',
+    '--otp-rate-device-day=100000',
     ...flags
   ]);
   const context = await initResource(options);

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const net = require('net');
 const { Option } = require('commander');
 const { join } = require('path');
 const Joi = require('joi');
@@ -63,6 +64,14 @@ const E164 = /^\+\d{8,15}$/;
 
 // decision 278: how long an attestation challenge can wait for its /otp/send
 const CHALLENGE_TTL_SEC = 600;
+
+// decision 279
+const OTP_LIMIT_MESSAGES = {
+  phone: 'Too many codes sent to this number. Please try again later.',
+  ip: 'Too many sign-in attempts from this network. Please try again later, or use another network.',
+  device: 'Too many sign-in attempts from this phone today. Please try again tomorrow.',
+  unattested: 'Too many sign-in attempts right now. Please try again in a while.'
+};
 const USERNAME_CHANGE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 const USER_ID_MAX_RETRY = 10;
 // decision 208: no daily budget; the app looks up only numbers it doesn't
@@ -119,9 +128,12 @@ function parseOptions(argv) {
   cmd.option('--gateway-endpoint <gateway-endpoint>', 'Base url for connection gateway');
   cmd.option('--notification-ms-endpoint <notification-ms-endpoint>', 'Base url for notification service');
   cmd.option('--media-ms-endpoint <media-ms-endpoint>', 'Base url for media service');
-  cmd.option('--otp-rate-phone-hour <count>', 'OTP sends per phone per hour', (c) => Number(c), 5);
-  cmd.option('--otp-rate-phone-day <count>', 'OTP sends per phone per day', (c) => Number(c), 15);
-  cmd.option('--otp-rate-ip-hour <count>', 'OTP sends per ip per hour', (c) => Number(c), 20);
+  // decision 279: per person, tight; no cap on everyone together
+  cmd.option('--otp-rate-phone-hour <count>', 'OTP sends per phone per hour', (c) => Number(c), 3);
+  cmd.option('--otp-rate-phone-day <count>', 'OTP sends per phone per day', (c) => Number(c), 5);
+  cmd.option('--otp-rate-ip-hour <count>', 'OTP sends per ip (IPv6: per /64) per hour', (c) => Number(c), 10);
+  cmd.option('--otp-rate-ip-day <count>', 'OTP sends per ip (IPv6: per /64) per day', (c) => Number(c), 30);
+  cmd.option('--otp-rate-device-day <count>', 'OTP sends per app install (deviceId) per day', (c) => Number(c), 5);
   // decision 278
   cmd.addOption(new Option(
     '--otp-attestation <mode>',
@@ -210,6 +222,25 @@ function extractAccesskey(req) {
 }
 
 /**
+ * Decision 279: an IPv6 address as its /64. A phone or a home gets a whole
+ * /64 (Jio hands one to every phone), so per address it could rotate past
+ * every per-IP budget. IPv4, and IPv4 mapped into IPv6, stay as they are.
+ * @param {string} ip
+ */
+function ipBucket(ip) {
+  if (!net.isIPv6(ip)) return ip;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1];
+  const [head, tail] = ip.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined
+    ? left
+    : [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
+/**
  * The caller's address for the AUTH_CONTRACT 10.1 per-IP budgets. Every request
  * arrives from nginx, so `remoteAddress` is the proxy and the budget would be
  * global; the last `x-forwarded-for` hop is the peer nginx actually saw.
@@ -219,9 +250,9 @@ function clientIp(req) {
   const forwarded = req.headers['x-forwarded-for'];
   if (forwarded) {
     const hops = forwarded.split(',').map((hop) => hop.trim()).filter(Boolean);
-    if (hops.length) return hops[hops.length - 1];
+    if (hops.length) return ipBucket(hops[hops.length - 1]);
   }
-  return req.ip;
+  return ipBucket(req.ip);
 }
 
 /**
@@ -686,7 +717,7 @@ class ProfileMs extends HttpServiceBase {
     }
     const key = this.keyOfPhone(phone);
     const attested = await this.isAttested(attestation);
-    await this.otpRateLimits(key, clientIp(req), attested);
+    await this.otpRateLimits(key, clientIp(req), attested, deviceId);
 
     const challenge = await this.sendOtp(
       () => this.authProvider.startOtp({ phone, phoneKey: key, deviceId }),
@@ -1433,12 +1464,20 @@ class ProfileMs extends HttpServiceBase {
    * @param {string} key the number's phone key, so the cache holds no number either
    * @param {string} remoteAddress
    */
-  async otpRateLimits(key, remoteAddress, attested = true) {
-    const { otpRatePhoneHour, otpRatePhoneDay, otpRateIpHour, otpRateUnattestedHour } = this.options;
+  async otpRateLimits(key, remoteAddress, attested = true, deviceId = null) {
+    const {
+      otpRatePhoneHour, otpRatePhoneDay, otpRateIpHour, otpRateIpDay, otpRateDeviceDay,
+      otpRateUnattestedHour
+    } = this.options;
     const phone = key.slice(0, 32);
     await this.rateLimit(`otp:rate:phone:${phone}:h`, otpRatePhoneHour, 3600, 'phone');
     await this.rateLimit(`otp:rate:phone:${phone}:d`, otpRatePhoneDay, 86400, 'phone');
     await this.rateLimit(`otp:rate:ip:${remoteAddress}:h`, otpRateIpHour, 3600, 'ip');
+    await this.rateLimit(`otp:rate:ip:${remoteAddress}:d`, otpRateIpDay, 86400, 'ip');
+    // only /otp/send names the install; a resend is held by the phone and ip budgets
+    if (deviceId) {
+      await this.rateLimit(`otp:rate:device:${deviceId.slice(0, 64)}:d`, otpRateDeviceDay, 86400, 'device');
+    }
     // decision 278: a script can't attest, so all of them share this one
     if (!attested) await this.rateLimit('otp:rate:unattested:h', otpRateUnattestedHour, 3600, 'unattested');
   }
@@ -1454,7 +1493,10 @@ class ProfileMs extends HttpServiceBase {
     const count = await this.memCache.incr(key, windowSec);
     if (count > limit) {
       const code = key.startsWith('otp:') ? 'OTP_RATE_LIMITED' : 'RATE_LIMITED';
-      throw new AuthError(429, code, 'Too many requests. Try again later.', {
+      // decision 279: the app shows an OTP 429's message as is
+      const message = (code === 'OTP_RATE_LIMITED' && OTP_LIMIT_MESSAGES[scope])
+        || 'Too many requests. Try again later.';
+      throw new AuthError(429, code, message, {
         retryAfterSec: windowSec,
         scope
       });
