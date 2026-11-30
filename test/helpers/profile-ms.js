@@ -49,10 +49,11 @@ async function openStore(dbName) {
  * sender and the in-memory event store. No socket is opened: drive it with
  * `inject`.
  * @param {string} dbName database name, unique per test file
- * @param {{seed?: (raw: import('mongodb').Db | Pool) => Promise<void>}} [opts] `seed` writes
- *   to the empty database before the service boots (the migration tests)
+ * @param {{seed?: (raw: import('mongodb').Db | Pool) => Promise<void>, flags?: string[]}} [opts] `seed` writes
+ *   to the empty database before the service boots (the migration tests); `flags` are
+ *   extra profile-ms options, after (so over) the ones below
  */
-async function startProfileMs(dbName, { seed } = {}) {
+async function startProfileMs(dbName, { seed, flags = [] } = {}) {
   if (TEST_DB === 'pg') await freshPgDatabase(dbName);
   // Drop the test database before init creates the unique indexes used by atomic writes.
   const store = await openStore(dbName);
@@ -78,7 +79,8 @@ async function startProfileMs(dbName, { seed } = {}) {
     '--media-ms-endpoint=http://media-ms.invalid',
     // every injected request shares one remote address, so the per IP OTP budget
     // would be a cross test file limit. Per phone budgets stay at their defaults.
-    '--otp-rate-ip-hour=100000'
+    '--otp-rate-ip-hour=100000',
+    ...flags
   ]);
   const context = await initResource(options);
   const service = new ProfileMs(context);

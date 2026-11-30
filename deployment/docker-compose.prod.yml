@@ -54,6 +54,9 @@ services:
       VERIFYNOW_PASSWORD: ${VERIFYNOW_PASSWORD:-}
       VERIFYNOW_EMAIL: ${VERIFYNOW_EMAIL:-}
       VERIFYNOW_COUNTRIES: ${VERIFYNOW_COUNTRIES:-91}
+      # decision 278: sends without a phone's key attestation share one hourly budget
+      OTP_ATTESTATION: ${OTP_ATTESTATION:-on}
+      OTP_RATE_UNATTESTED_HOUR: ${OTP_RATE_UNATTESTED_HOUR:-20}
     image: ramank775/chatserver:${CHAT_SERVER_TAG:?set CHAT_SERVER_TAG in .env}
     restart: unless-stopped
     depends_on:

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { Option } = require('commander');
 const { join } = require('path');
 const Joi = require('joi');
 const protobufjs = require('protobufjs');
@@ -33,6 +34,7 @@ const {
   discoveryToken
 } = require('./phone-key');
 const { Timeline, addTimelineOptions } = require('./timeline');
+const { verifyKeyAttestation, RevocationList } = require('./key-attestation');
 const timelineDB = require('./database/timeline');
 const { uuidv4, hashSecret, verifySecret, sha256, errorEnvelope } = require('../../helper');
 
@@ -58,6 +60,9 @@ const ERASED = {
 const asMain = require.main === module;
 
 const E164 = /^\+\d{8,15}$/;
+
+// decision 278: how long an attestation challenge can wait for its /otp/send
+const CHALLENGE_TTL_SEC = 600;
 const USERNAME_CHANGE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 const USER_ID_MAX_RETRY = 10;
 // decision 208: no daily budget; the app looks up only numbers it doesn't
@@ -117,6 +122,27 @@ function parseOptions(argv) {
   cmd.option('--otp-rate-phone-hour <count>', 'OTP sends per phone per hour', (c) => Number(c), 5);
   cmd.option('--otp-rate-phone-day <count>', 'OTP sends per phone per day', (c) => Number(c), 15);
   cmd.option('--otp-rate-ip-hour <count>', 'OTP sends per ip per hour', (c) => Number(c), 20);
+  // decision 278
+  cmd.addOption(new Option(
+    '--otp-attestation <mode>',
+    'on: a send without a valid Android key attestation shares --otp-rate-unattested-hour'
+  ).choices(['on', 'off']).default('off').env('OTP_ATTESTATION'));
+  cmd.addOption(new Option(
+    '--otp-rate-unattested-hour <count>',
+    'OTP sends per hour without a valid attestation, all of them together'
+  ).argParser(Number).default(20).env('OTP_RATE_UNATTESTED_HOUR'));
+  cmd.option('--attestation-package <name>', 'Android package an attestation must name', 'com.one9x.vartalap');
+  cmd.option(
+    '--attestation-cert-digests <sha256,...>',
+    'App signing certificates an attestation may name',
+    (list) => list.split(',').map((d) => d.trim().replace(/:/g, '').toLowerCase()),
+    [
+      // Play's signing key until 2026-11-29, then ours (vartalap-signing), then the upload key (CI builds)
+      '8559667573a7c4a32dd7988c672fc313dc7c4944a0ffb3f3448c4bb40942a1c7',
+      'a10240f545904b74cc24d099685ff128c33dc121d4ec17029f4a66f65bb8522d',
+      '40af41d1f2495a62a971f38284d29e396962a186e7759a83e40991078b57efa7'
+    ]
+  );
   cmd.option(
     '--profile-rate-hour <count>',
     'Profile field updates per user per hour',
@@ -293,6 +319,8 @@ class ProfileMs extends HttpServiceBase {
       this.guard(this.subrequestAuth)
     );
 
+    this.addRoute('/auth/otp/challenge', 'POST', this.guard(this.otpChallenge));
+
     this.addRoute(
       '/auth/otp/send',
       'POST',
@@ -300,7 +328,12 @@ class ProfileMs extends HttpServiceBase {
       payload(
         Joi.object({
           phone: Joi.string().required(),
-          deviceId: Joi.string().required()
+          deviceId: Joi.string().required(),
+          // decision 278; builds up to 90 send none
+          attestation: Joi.object({
+            challenge: Joi.string().pattern(/^[\w-]{1,64}$/).required(),
+            chain: Joi.array().items(Joi.string().max(16384)).max(10).required()
+          })
         })
       )
     );
@@ -602,21 +635,66 @@ class ProfileMs extends HttpServiceBase {
       .header('x-device', session.deviceId);
   }
 
+  /**
+   * Decision 278: a one-time challenge for the phone to attest a key over,
+   * for the /otp/send that follows.
+   */
+  async otpChallenge(req) {
+    await this.rateLimit(`otp:rate:challenge:${clientIp(req)}:h`, this.options.otpRateIpHour * 3, 3600, 'ip');
+    const challenge = crypto.randomBytes(32).toString('base64url');
+    await this.memCache.incr(`otp:challenge:${challenge}`, CHALLENGE_TTL_SEC);
+    return { challenge, expiresInSec: CHALLENGE_TTL_SEC };
+  }
+
+  /**
+   * Decision 278: does this send carry a valid key attestation over a
+   * challenge nobody used yet. Never throws: without one the send only
+   * shares the unattested budget.
+   * @param {{challenge: string, chain: string[]} | undefined} attestation
+   */
+  async isAttested(attestation) {
+    if (this.options.otpAttestation !== 'on') return true;
+    if (!attestation) return false;
+    // /otp/challenge counted 1, so its first use counts 2; a replay counts more
+    const uses = await this.memCache.incr(`otp:challenge:${attestation.challenge}`, CHALLENGE_TTL_SEC);
+    if (uses !== 2) {
+      this.log.info('OTP attestation rejected: unknown or used challenge');
+      return false;
+    }
+    try {
+      this.revocations ??= new RevocationList(this.log);
+      const attested = verifyKeyAttestation(attestation.chain, {
+        challenge: Buffer.from(attestation.challenge, 'base64url'),
+        packageName: this.options.attestationPackage,
+        certDigests: this.options.attestationCertDigests,
+        revoked: await this.revocations.get()
+      });
+      this.log.info(`OTP attestation ok: ${attested.securityLevel}, boot ${attested.bootState}`);
+      return true;
+    } catch (error) {
+      this.log.info(`OTP attestation rejected: ${error.message}`);
+      return false;
+    }
+  }
+
   async otpSend(req, res) {
-    const { phone, deviceId } = req.payload;
+    const { phone, deviceId, attestation } = req.payload;
     if (!E164.test(phone)) {
       return res
         .response(errorEnvelope('INVALID_PHONE_FORMAT', 'phone must be in E.164 format'))
         .code(400);
     }
     const key = this.keyOfPhone(phone);
-    await this.otpRateLimits(key, clientIp(req));
+    const attested = await this.isAttested(attestation);
+    await this.otpRateLimits(key, clientIp(req), attested);
 
     const challenge = await this.sendOtp(
       () => this.authProvider.startOtp({ phone, phoneKey: key, deviceId }),
       res
     );
     if (!challenge.sessionId) return challenge;
+    // its resends spend the unattested budget too
+    if (!attested) await this.memCache.incr(`otp:unattested:${challenge.sessionId}`, CHALLENGE_TTL_SEC);
     // Decision 234: nothing here depends on whether the number has an account
     return {
       sessionId: challenge.sessionId,
@@ -631,11 +709,13 @@ class ProfileMs extends HttpServiceBase {
     // sends none starts over with /otp/send, as for any 410.
     if (!phone) throw new AuthError(410, 'RESEND_UNAVAILABLE', 'Request a new code');
     const key = this.keyOfPhone(phone);
+    // incr by 0 reads the mark /otp/send left (decision 278)
+    const attested = (await this.memCache.incr(`otp:unattested:${sessionId}`, CHALLENGE_TTL_SEC, 0)) === 0;
     // a resend is an SMS like any other: same budgets as /otp/send
     const challenge = await this.sendOtp(
       () =>
         this.authProvider.resendOtp(sessionId, { phone, phoneKey: key }, () =>
-          this.otpRateLimits(key, clientIp(req))
+          this.otpRateLimits(key, clientIp(req), attested)
         ),
       res
     );
@@ -1353,12 +1433,14 @@ class ProfileMs extends HttpServiceBase {
    * @param {string} key the number's phone key, so the cache holds no number either
    * @param {string} remoteAddress
    */
-  async otpRateLimits(key, remoteAddress) {
-    const { otpRatePhoneHour, otpRatePhoneDay, otpRateIpHour } = this.options;
+  async otpRateLimits(key, remoteAddress, attested = true) {
+    const { otpRatePhoneHour, otpRatePhoneDay, otpRateIpHour, otpRateUnattestedHour } = this.options;
     const phone = key.slice(0, 32);
     await this.rateLimit(`otp:rate:phone:${phone}:h`, otpRatePhoneHour, 3600, 'phone');
     await this.rateLimit(`otp:rate:phone:${phone}:d`, otpRatePhoneDay, 86400, 'phone');
     await this.rateLimit(`otp:rate:ip:${remoteAddress}:h`, otpRateIpHour, 3600, 'ip');
+    // decision 278: a script can't attest, so all of them share this one
+    if (!attested) await this.rateLimit('otp:rate:unattested:h', otpRateUnattestedHour, 3600, 'unattested');
   }
 
   /**
