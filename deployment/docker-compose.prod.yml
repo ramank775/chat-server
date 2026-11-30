@@ -57,6 +57,12 @@ services:
       # decision 278: sends without a phone's key attestation share one hourly budget
       OTP_ATTESTATION: ${OTP_ATTESTATION:-on}
       OTP_RATE_UNATTESTED_HOUR: ${OTP_RATE_UNATTESTED_HOUR:-20}
+      # decision 280: numbers whose codes go to Telegram, never by SMS (config/otp/)
+      PLACEHOLDER_NUMBERS_FILE: /app/config/otp/placeholder-numbers.txt
+    # the directory, not the file: an editor's save replaces the file, which a
+    # single-file mount would not see
+    volumes:
+      - ./config/otp:/app/config/otp:ro
     image: ramank775/chatserver:${CHAT_SERVER_TAG:?set CHAT_SERVER_TAG in .env}
     restart: unless-stopped
     depends_on:

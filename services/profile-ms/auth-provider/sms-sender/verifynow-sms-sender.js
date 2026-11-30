@@ -1,7 +1,41 @@
+const crypto = require('crypto');
+const fs = require('fs/promises');
 const { Option } = require('commander');
 const { VerifyNowClient, RESPONSE } = require('@vendor/message-central');
 const { ISmsSender, SmsGatewayError, SmsGatewayUnavailableError } = require('./sms-sender');
+const { Implementation: TelegramSmsSender } = require('./telegram-sms-sender');
 const { AuthError } = require('../auth-provider');
+const { hashSecret, verifySecret } = require('../../../../helper');
+
+// decision 280: the reference of a code we made and sent to Telegram
+const TELEGRAM_REF = 'telegram:';
+
+/**
+ * Decision 280: a number no one can own. Play's pre-launch robots type
+ * 9876543210 into the sign-in screen of every test build, and each code they
+ * asked for was a paid SMS to a stranger or to nobody. Indian mobile numbers
+ * start with 6 to 9 (TRAI); same digit runs and straight sequences are
+ * placeholders everywhere.
+ * @param {string} phone E.164
+ */
+function isPlaceholder(phone) {
+  if (phone.startsWith('+91') && !/^[6-9]/.test(phone.slice(3))) return true;
+  const last10 = phone.slice(-10);
+  return /^(\d)\1{9}$/.test(last10) || '01234567890'.includes(last10) || '98765432109'.includes(last10);
+}
+
+/**
+ * The numbers listed in the operator's file: one per line, E.164 or 10 Indian
+ * digits, `#` starts a comment.
+ * @param {string} text
+ * @returns {Set<string>}
+ */
+function parsePlaceholderFile(text) {
+  return new Set(text.split('\n')
+    .map((line) => line.replace(/#.*/, '').replace(/[\s-]/g, ''))
+    .filter(Boolean)
+    .map((number) => (/^\d{10}$/.test(number) ? `+91${number}` : number)));
+}
 
 /**
  * Launch sender (decision 268): Message Central VerifyNow texts from its
@@ -22,10 +56,16 @@ class VerifyNowSmsSender extends ISmsSender {
 
   #log;
 
+  /** @type {TelegramSmsSender | null} */
+  #telegram;
+
+  #placeholderFile;
+
   constructor(context) {
     super();
     const {
-      verifynowUrl, verifynowCustomerId, verifynowPassword, verifynowEmail, verifynowCountries
+      verifynowUrl, verifynowCustomerId, verifynowPassword, verifynowEmail, verifynowCountries,
+      telegramBotToken, telegramChatId, placeholderNumbersFile
     } = context.options;
     if (!verifynowCustomerId || !verifynowPassword) {
       throw new Error('verifynow needs VERIFYNOW_CUSTOMER_ID and VERIFYNOW_PASSWORD');
@@ -33,6 +73,9 @@ class VerifyNowSmsSender extends ISmsSender {
     // calling codes are prefix-free, so at most one matches a number
     this.#countries = verifynowCountries.split(',').map((c) => c.trim()).filter(Boolean);
     this.#log = context.log;
+    // decision 280: placeholder numbers' codes go to the operator's Telegram chat, free
+    this.#telegram = telegramBotToken && telegramChatId ? new TelegramSmsSender(context) : null;
+    this.#placeholderFile = placeholderNumbersFile || null;
     this.#client = new VerifyNowClient({
       baseUrl: verifynowUrl,
       customerId: verifynowCustomerId,
@@ -46,7 +89,31 @@ class VerifyNowSmsSender extends ISmsSender {
    * @param {{phone: string}} args E.164
    * @returns {Promise<string>} the reference check() takes
    */
+  /**
+   * Decision 280: the built-in rules, then the operator's file.
+   * ponytail: the file is read on every send so an edit applies at once; it is
+   * a few lines. Cache it on its mtime if it ever grows.
+   * @param {string} phone
+   */
+  async #isPlaceholder(phone) {
+    if (isPlaceholder(phone)) return true;
+    if (!this.#placeholderFile) return false;
+    try {
+      return parsePlaceholderFile(await fs.readFile(this.#placeholderFile, 'utf8')).has(phone);
+    } catch (error) {
+      if (error.code !== 'ENOENT') this.#log.warn(`Placeholder numbers file unreadable: ${error.message}`);
+      return false;
+    }
+  }
+
   async start({ phone }) {
+    if (await this.#isPlaceholder(phone)) {
+      if (!this.#telegram) throw new SmsGatewayError('No SMS to a placeholder number');
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+      await this.#telegram.send({ phone, code });
+      this.#log.info('Placeholder number: its code went to Telegram, not by SMS');
+      return `${TELEGRAM_REF}${await hashSecret(code)}`;
+    }
     const digits = phone.slice(1);
     const countryCode = this.#countries.find((c) => digits.startsWith(c));
     if (!countryCode) {
@@ -73,6 +140,7 @@ class VerifyNowSmsSender extends ISmsSender {
    * @returns {Promise<boolean>} false = wrong code (counts as an attempt)
    */
   async check(ref, code) {
+    if (ref.startsWith(TELEGRAM_REF)) return verifySecret(code, ref.slice(TELEGRAM_REF.length));
     let result;
     try {
       result = await this.#client.validateOtp({ verificationId: ref, code });
@@ -112,11 +180,17 @@ function addOptions(cmd) {
       .env('VERIFYNOW_EMAIL'))
     .addOption(new Option('--verifynow-countries <codes>', 'calling codes it texts, comma separated')
       .env('VERIFYNOW_COUNTRIES')
-      .default('91'));
+      .default('91'))
+    .addOption(new Option(
+      '--placeholder-numbers-file <path>',
+      'numbers whose codes go to Telegram, never by SMS, one per line (decision 280)'
+    ).env('PLACEHOLDER_NUMBERS_FILE'));
 }
 
 module.exports = {
   code: 'verifynow',
   addOptions,
+  isPlaceholder,
+  parsePlaceholderFile,
   Implementation: VerifyNowSmsSender
 };

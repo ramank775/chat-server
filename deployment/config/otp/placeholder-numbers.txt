@@ -1,0 +1,7 @@
+# Decision 280: numbers whose sign-in codes go to the operator's Telegram chat
+# instead of a paid SMS (VerifyNow sender). One per line, E.164 (+919812345678)
+# or 10 Indian digits; '#' starts a comment. Read on every send, so an edit
+# applies at once, no restart.
+#
+# Built in already, no need to list: 9876543210, 1234567890 and other straight
+# runs, one digit repeated (9999999999), and +91 numbers not starting 6-9.
