@@ -79,7 +79,7 @@ function harness(url, extra = {}) {
       }
     }
   };
-  return { sessions, provider: new OtpProvider(context) };
+  return { sessions, smsSender, provider: new OtpProvider(context) };
 }
 
 const ONE = { phone: '+919000000001', phoneKey: 'key-one' };
@@ -204,9 +204,42 @@ test('without Telegram a placeholder number gets nothing, and no session (decisi
   assert.equal(sessions.size, 0);
 });
 
-test('the placeholder file: one number a line, comments, 10 digits mean +91 (decision 280)', () => {
-  const numbers = parsePlaceholderFile('# robots\n+919812345678  # pre-launch\n\n98123-45679\n+15550100123\n');
-  assert.deepEqual([...numbers].sort(), ['+15550100123', '+919812345678', '+919812345679']);
+test('the placeholder file: one number a line, comments, 10 digits mean +91, an optional fixed code (280, 282)', () => {
+  const numbers = parsePlaceholderFile(
+    '# robots\n+919812345678  # pre-launch\n\n98123-45679\n+15550100123\n+919876543210 246810 # reviewers\n+919812345670 12ab\n'
+  );
+  assert.deepEqual(Object.fromEntries(numbers), {
+    '+919812345678': null,
+    '+919812345679': null,
+    '+15550100123': null,
+    '+919876543210': '246810',
+    '+919812345670': null
+  });
+});
+
+test('a number with a fixed code calls neither VerifyNow nor Telegram (decision 282)', async (t) => {
+  const vn = await fakeVerifyNow();
+  const tg = await fakeTelegram();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'placeholders-'));
+  const file = path.join(dir, 'placeholder-numbers.txt');
+  t.after(() => { vn.close(); tg.close(); fs.rmSync(dir, { recursive: true }); });
+  fs.writeFileSync(file, '+919876543210 246810 # app reviewers\n');
+  const { provider, smsSender } = harness(vn.url, {
+    telegramApiUrl: tg.url, telegramBotToken: 'bot-token', telegramChatId: '42', placeholderNumbersFile: file
+  });
+  const reviewer = { phone: '+919876543210', phoneKey: 'key-reviewer' };
+  assert.equal(await smsSender.isFixedCode(reviewer.phone), true);
+  assert.equal(await smsSender.isFixedCode(ONE.phone), false);
+
+  const started = await provider.startOtp({ ...reviewer, deviceId: 'd1' });
+  await assert.rejects(provider.verifyOtp({ sessionId: started.sessionId, code: '123456', deviceId: 'd1' }), {
+    code: 'INVALID_CODE'
+  });
+  assert.deepEqual(await provider.verifyOtp({ sessionId: started.sessionId, code: '246810', deviceId: 'd1' }), {
+    phoneKey: 'key-reviewer', deviceId: 'd1', userId: null
+  });
+  assert.equal(vn.state.calls.length, 0, 'VerifyNow never called, not even to check');
+  assert.equal(tg.messages.length, 0, 'nothing to Telegram');
 });
 
 test('a number in the placeholder file goes to Telegram; an edit applies at the next send (decision 280)', async (t) => {

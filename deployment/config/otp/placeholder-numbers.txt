@@ -3,5 +3,11 @@
 # or 10 Indian digits; '#' starts a comment. Read on every send, so an edit
 # applies at once, no restart.
 #
+# Decision 282: a number followed by a 6 digit code always accepts that code and
+# nothing is sent anywhere (no VerifyNow, no Telegram, no SMS limits): for the
+# app reviewers' sign-in in Play Console › App content › Sign-in details, e.g.
+#   +919876543210 <code>
+# Keep the real code out of git: add that line on the server only.
+#
 # Built in already, no need to list: 9876543210, 1234567890 and other straight
 # runs, one digit repeated (9999999999), and +91 numbers not starting 6-9.

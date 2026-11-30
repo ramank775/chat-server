@@ -18,6 +18,17 @@ class ISmsSender {
     throw new Error('Method not implemented');
   }
 
+  /**
+   * Decision 282: a number whose code is fixed (an app reviewer's) sends
+   * nothing, so the service spends no SMS budget on it.
+   * @param {string} _phone E.164
+   * @returns {Promise<boolean>}
+   */
+  // eslint-disable-next-line no-unused-vars, class-methods-use-this
+  async isFixedCode(_phone) {
+    return false;
+  }
+
   /* eslint-disable-next-line no-empty-function */
   async init() {}
 

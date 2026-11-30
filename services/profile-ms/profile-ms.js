@@ -716,8 +716,10 @@ class ProfileMs extends HttpServiceBase {
         .code(400);
     }
     const key = this.keyOfPhone(phone);
-    const attested = await this.isAttested(attestation);
-    await this.otpRateLimits(key, clientIp(req), attested, deviceId);
+    // decision 282: a fixed-code number (an app reviewer's) sends nothing, so no budget
+    const fixed = await this.context.smsSender.isFixedCode(phone);
+    const attested = fixed || (await this.isAttested(attestation));
+    if (!fixed) await this.otpRateLimits(key, clientIp(req), attested, deviceId);
 
     const challenge = await this.sendOtp(
       () => this.authProvider.startOtp({ phone, phoneKey: key, deviceId }),
@@ -742,12 +744,13 @@ class ProfileMs extends HttpServiceBase {
     const key = this.keyOfPhone(phone);
     // incr by 0 reads the mark /otp/send left (decision 278)
     const attested = (await this.memCache.incr(`otp:unattested:${sessionId}`, CHALLENGE_TTL_SEC, 0)) === 0;
-    // a resend is an SMS like any other: same budgets as /otp/send
+    const fixed = await this.context.smsSender.isFixedCode(phone);
+    // a resend is an SMS like any other: same budgets as /otp/send (none for a fixed code)
     const challenge = await this.sendOtp(
       () =>
-        this.authProvider.resendOtp(sessionId, { phone, phoneKey: key }, () =>
-          this.otpRateLimits(key, clientIp(req), attested)
-        ),
+        this.authProvider.resendOtp(sessionId, { phone, phoneKey: key }, async () => {
+          if (!fixed) await this.otpRateLimits(key, clientIp(req), attested);
+        }),
       res
     );
     if (!challenge.sessionId) return challenge;

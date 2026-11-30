@@ -338,3 +338,32 @@ describe('auth/otp per-person budgets (decision 279)', () => {
     assert.equal((await send('+919000003014', 'dev-e', '2401:db8:1:3::a')).statusCode, 200, 'the next /64 is another network');
   });
 });
+
+describe('auth/otp for a fixed-code number (decision 282)', () => {
+  /** @type {Awaited<ReturnType<typeof startProfileMs>>} */
+  let app;
+
+  before(async () => {
+    app = await startProfileMs('profile_ms_test_otp_fixed', {
+      flags: ['--otp-attestation=on', '--otp-rate-unattested-hour=1', '--otp-rate-ip-hour=2', '--otp-rate-device-day=1']
+    });
+    // as the VerifyNow sender answers for a number listed with a code
+    app.server.context.smsSender.isFixedCode = async (phone) => phone === '+919876543210';
+  });
+
+  after(async () => {
+    await app.stop();
+  });
+
+  const send = (phone, deviceId) =>
+    app.inject({ method: 'POST', url: '/auth/otp/send', payload: { phone, deviceId } });
+
+  test('Google\'s reviewers and robots sign in as often as they like; anyone else is held', async () => {
+    for (let i = 0; i < 6; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      assert.equal((await send('+919876543210', `robot-${i}`)).statusCode, 200, `reviewer send ${i + 1}`);
+    }
+    assert.equal((await send('+919000004001', 'someone')).statusCode, 200);
+    assert.equal((await send('+919000004002', 'someone-else')).statusCode, 429, 'the unattested pool of 1 is spent');
+  });
+});

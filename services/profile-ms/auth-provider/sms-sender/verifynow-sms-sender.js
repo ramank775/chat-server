@@ -9,6 +9,8 @@ const { hashSecret, verifySecret } = require('../../../../helper');
 
 // decision 280: the reference of a code we made and sent to Telegram
 const TELEGRAM_REF = 'telegram:';
+// decision 282: the reference of a number's fixed code (never texted)
+const FIXED_REF = 'fixed:';
 
 /**
  * Decision 280: a number no one can own. Play's pre-launch robots type
@@ -26,15 +28,20 @@ function isPlaceholder(phone) {
 
 /**
  * The numbers listed in the operator's file: one per line, E.164 or 10 Indian
- * digits, `#` starts a comment.
+ * digits, optionally followed by a 6 digit fixed code (decision 282); `#`
+ * starts a comment.
  * @param {string} text
- * @returns {Set<string>}
+ * @returns {Map<string, string | null>} number -> fixed code, or null for Telegram
  */
 function parsePlaceholderFile(text) {
-  return new Set(text.split('\n')
-    .map((line) => line.replace(/#.*/, '').replace(/[\s-]/g, ''))
-    .filter(Boolean)
-    .map((number) => (/^\d{10}$/.test(number) ? `+91${number}` : number)));
+  const numbers = new Map();
+  text.split('\n').forEach((line) => {
+    const [raw, code] = line.replace(/#.*/, '').trim().split(/\s+/);
+    if (!raw) return;
+    const number = raw.replace(/-/g, '');
+    numbers.set(/^\d{10}$/.test(number) ? `+91${number}` : number, /^\d{6}$/.test(code || '') ? code : null);
+  });
+  return numbers;
 }
 
 /**
@@ -90,24 +97,36 @@ class VerifyNowSmsSender extends ISmsSender {
    * @returns {Promise<string>} the reference check() takes
    */
   /**
-   * Decision 280: the built-in rules, then the operator's file.
+   * Decision 280/282: the operator's file (a fixed code wins), then the
+   * built-in rules.
    * ponytail: the file is read on every send so an edit applies at once; it is
    * a few lines. Cache it on its mtime if it ever grows.
    * @param {string} phone
+   * @returns {Promise<{placeholder: boolean, code: string | null}>}
    */
-  async #isPlaceholder(phone) {
-    if (isPlaceholder(phone)) return true;
-    if (!this.#placeholderFile) return false;
-    try {
-      return parsePlaceholderFile(await fs.readFile(this.#placeholderFile, 'utf8')).has(phone);
-    } catch (error) {
-      if (error.code !== 'ENOENT') this.#log.warn(`Placeholder numbers file unreadable: ${error.message}`);
-      return false;
+  async #lookup(phone) {
+    let listed = new Map();
+    if (this.#placeholderFile) {
+      try {
+        listed = parsePlaceholderFile(await fs.readFile(this.#placeholderFile, 'utf8'));
+      } catch (error) {
+        if (error.code !== 'ENOENT') this.#log.warn(`Placeholder numbers file unreadable: ${error.message}`);
+      }
     }
+    return { placeholder: listed.has(phone) || isPlaceholder(phone), code: listed.get(phone) || null };
+  }
+
+  async isFixedCode(phone) {
+    return (await this.#lookup(phone)).code !== null;
   }
 
   async start({ phone }) {
-    if (await this.#isPlaceholder(phone)) {
+    const { placeholder, code: fixed } = await this.#lookup(phone);
+    if (fixed) {
+      // decision 282: an app reviewer's number; nothing is sent anywhere
+      return `${FIXED_REF}${await hashSecret(fixed)}`;
+    }
+    if (placeholder) {
       if (!this.#telegram) throw new SmsGatewayError('No SMS to a placeholder number');
       const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
       await this.#telegram.send({ phone, code });
@@ -141,6 +160,7 @@ class VerifyNowSmsSender extends ISmsSender {
    */
   async check(ref, code) {
     if (ref.startsWith(TELEGRAM_REF)) return verifySecret(code, ref.slice(TELEGRAM_REF.length));
+    if (ref.startsWith(FIXED_REF)) return verifySecret(code, ref.slice(FIXED_REF.length));
     let result;
     try {
       result = await this.#client.validateOtp({ verificationId: ref, code });
