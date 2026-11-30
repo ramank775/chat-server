@@ -2,6 +2,7 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const sample = require('./fixtures/key-attestation-tee.json');
+const grapheneos = require('./fixtures/key-attestation-grapheneos.json');
 const { verifyKeyAttestation } = require('../services/profile-ms/key-attestation');
 const { startProfileMs } = require('./helpers/profile-ms');
 
@@ -19,6 +20,18 @@ describe('verifyKeyAttestation (decision 278)', () => {
     assert.equal(attested.securityLevel, 'TrustedEnvironment');
     assert.equal(attested.bootState, 'Unverified');
     assert.equal(attested.deviceLocked, false);
+  });
+
+  test('GrapheneOS passes: its phones attest with the same Google-rooted hardware keys', () => {
+    // Pixel 9, StrongBox, Remote Key Provisioning chain; locked with GrapheneOS's own boot key
+    const attested = verifyKeyAttestation(grapheneos.chain, {
+      challenge: Buffer.from(grapheneos.challenge, 'base64'),
+      packageName: grapheneos.packageName,
+      certDigests: [grapheneos.certDigest]
+    });
+    assert.equal(attested.securityLevel, 'StrongBox');
+    assert.equal(attested.bootState, 'SelfSigned');
+    assert.equal(attested.deviceLocked, true);
   });
 
   test('another challenge, package or signing certificate is refused', () => {

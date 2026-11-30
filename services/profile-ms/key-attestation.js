@@ -17,6 +17,8 @@ function spkiOf(cert) {
 // served them on 2026-11-30: the RSA root (its key has been reissued in newer
 // certificates, so a chain is matched on the key, not the certificate) and the
 // EC "Key Attestation CA1" root of 2025.
+// GrapheneOS's Auditor trusts exactly these two keys (its google_root_0..4): custom OSes
+// attest with the phone's own Google-provisioned hardware keys, so they need no root of their own.
 const ROOT_KEYS = [
   `-----BEGIN CERTIFICATE-----
 MIIFHDCCAwSgAwIBAgIJAPHBcqaZ6vUdMA0GCSqGSIb3DQEBCwUAMBsxGTAXBgNV
