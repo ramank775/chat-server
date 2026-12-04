@@ -66,15 +66,30 @@ const SCHEMA = `
   ALTER TABLE users ADD COLUMN IF NOT EXISTS presence text;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS presence_users text[];
+  CREATE TABLE IF NOT EXISTS contact_watches (
+    phone_key text NOT NULL,
+    user_id text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (phone_key, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS contact_watches_user ON contact_watches (user_id);
 `;
+
+/** Expired watches only take space (reads skip them): an hourly delete does mongo's TTL index's job. */
+const SWEEP_MS = 60 * 60 * 1000;
 
 class PgProfileDB extends IProfileDB {
   /** @type {import('pg').Pool} */
   #pool;
 
+  #log;
+
+  #sweep;
+
   constructor(context) {
     super(context);
     this.#pool = initPgPool(context);
+    this.#log = context.log;
   }
 
   async #one(sql, params) {
@@ -127,6 +142,35 @@ class PgProfileDB extends IProfileDB {
       'SELECT 1 FROM users WHERE user_id = $1 AND deleted_at IS NULL AND $2 = ANY(discovery_tokens)',
       [userId, token]
     ));
+  }
+
+  async watchPhoneKeys(userId, phoneKeys, expiresAt) {
+    if (!phoneKeys.length) return;
+    await this.#pool.query(
+      `INSERT INTO contact_watches (phone_key, user_id, expires_at)
+       SELECT DISTINCT unnest($1::text[]), $2, $3::timestamptz
+       ON CONFLICT (phone_key, user_id) DO UPDATE SET expires_at = EXCLUDED.expires_at`,
+      [phoneKeys, userId, expiresAt]
+    );
+  }
+
+  async watchersOf(phoneKey, now) {
+    const { rows } = await this.#pool.query(
+      'SELECT user_id FROM contact_watches WHERE phone_key = $1 AND expires_at > $2',
+      [phoneKey, now]
+    );
+    return rows.map((row) => row.user_id);
+  }
+
+  async unwatch({ phoneKey, userIds, userId }) {
+    if (userId) {
+      await this.#pool.query('DELETE FROM contact_watches WHERE user_id = $1', [userId]);
+      return;
+    }
+    await this.#pool.query(
+      'DELETE FROM contact_watches WHERE phone_key = $1 AND user_id = ANY($2)',
+      [phoneKey, userIds]
+    );
   }
 
   async migratePhones(keyOf, fingerprint) {
@@ -197,9 +241,15 @@ class PgProfileDB extends IProfileDB {
 
   async init() {
     await ensureSchema(this.#pool, SCHEMA);
+    this.#sweep = setInterval(() => {
+      this.#pool.query('DELETE FROM contact_watches WHERE expires_at <= now()').catch((error) =>
+        this.#log?.error(`contact watch sweep failed: ${error.message}`));
+    }, SWEEP_MS);
+    this.#sweep.unref();
   }
 
   async dispose() {
+    clearInterval(this.#sweep);
     await this.#pool.end();
   }
 }

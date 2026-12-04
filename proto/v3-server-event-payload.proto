@@ -92,6 +92,8 @@ message ServerEventPayload {
     InviteAnswered invite_answered = 81;
     // 140-149: presence (decision 223, track F; SYNC_PROTOCOL §22).
     Presence presence = 140;
+    // 150-159: contact discovery (decision 285).
+    ContactJoined contact_joined = 150;
   }
 }
 
@@ -111,6 +113,8 @@ enum ServerEventType {
   INVITE_ANSWERED = 21;
   // 50-59: presence (decision 223, track F).
   PRESENCE = 50;
+  // 60-69: contact discovery (decision 285).
+  CONTACT_JOINED = 60;
 }
 
 // Receipt lifecycle a message can transition through after the author's
@@ -396,4 +400,15 @@ enum InviteAnswer {
   INVITE_ACCEPTED = 1;
   INVITE_DECLINED = 2;
   INVITE_CANCELED = 3;
+}
+
+// Decision 285: someone whose number this user looked up and did not find
+// can now be found by them: they joined, or let more people find them.
+// Sent once, when they save who may find them (PUT users/me/discoverability),
+// to each user whose lookup missed their number in the last 30 days and who
+// may now find them. Addressed 1:1 like an invite (peer = the recipient, the
+// op_id carries the joiner's user bits). It carries no phone: the recipient
+// looks its address book up again, which finds them.
+message ContactJoined {
+  string user_id = 1;
 }

@@ -5,6 +5,7 @@ const protobufjs = require('protobufjs');
 const {
   EVENT_FLAGS, EnvelopeEvent, SERVER_EVENT_MARKER, dmChannelId, opIdUserBits
 } = require('../libs/v3-envelope');
+const { sha256 } = require('../helper');
 const { startProfileMs, signupWithUsername, bearer } = require('./helpers/profile-ms');
 
 const ServerEventPayload = protobufjs
@@ -212,5 +213,86 @@ describe('REST-write fanout (SYNC_PROTOCOL 10.2)', () => {
     assert.equal(res.statusCode, 200);
     assert.equal(JSON.parse(res.payload).displayName, 'Written anyway');
     assert.deepEqual(emitted(from), []);
+  });
+
+  describe('someone a user looked up and did not find (decision 285)', () => {
+    const lookup = (who, ...phones) => app.inject({
+      method: 'POST',
+      url: '/contacts/lookup',
+      headers: bearer(who.accesskey),
+      payload: { phoneHashes: phones.map((phone) => sha256(phone)) }
+    });
+    const findMe = (who, mode, chosen) => app.inject({
+      method: 'PUT',
+      url: '/users/me/discoverability',
+      headers: bearer(who.accesskey),
+      payload: chosen ? { mode, phoneHashes: chosen.map((phone) => sha256(phone)) } : { mode }
+    });
+
+    test('joins: once they say who may find them, the looker hears CONTACT_JOINED, once', async () => {
+      const looker = await signupWithUsername(app, { phone: '+919500000101', username: 'looker_one' });
+      const missed = await lookup(looker, '+919500000102');
+      assert.deepEqual(JSON.parse(missed.payload).matches, []);
+      const joiner = await signupWithUsername(app, { phone: '+919500000102', username: 'joiner_one' });
+
+      let from = app.eventStore.events.length;
+      assert.equal((await findMe(joiner, 'everyone')).statusCode, 200);
+      const events = emitted(from);
+      assert.equal(events.length, 1);
+      assert.deepEqual(events[0].recipients, [looker.user_id]);
+      assert.equal(events[0].peer, looker.user_id, 'addressed like an invite');
+      assert.equal(events[0].channelId, dmChannelId(joiner.user_id, looker.user_id));
+      assert.equal(opIdUserBits(events[0].opId), parseInt(joiner.user_id, 16));
+      assert.equal(events[0].body.type, 60, 'CONTACT_JOINED');
+      assert.deepEqual(events[0].body.contactJoined, { userId: joiner.user_id });
+
+      from = app.eventStore.events.length;
+      await findMe(joiner, 'everyone');
+      assert.deepEqual(emitted(from), [], 'told once');
+      const found = await lookup(looker, '+919500000102');
+      assert.equal(JSON.parse(found.payload).matches[0].user_id, joiner.user_id,
+        'the lookup the event sets off finds them');
+    });
+
+    test('nobody tells no one, chosen only those on the list, everyone the rest', async () => {
+      const shy = await signupWithUsername(app, { phone: '+919500000103', username: 'shy_one' });
+      await findMe(shy, 'nobody');
+      const friend = await signupWithUsername(app, { phone: '+919500000104', username: 'friend_two' });
+      const other = await signupWithUsername(app, { phone: '+919500000105', username: 'other_two' });
+      // shy has an account already: these are lookups it may not answer
+      await lookup(friend, '+919500000103');
+      await lookup(other, '+919500000103');
+
+      let from = app.eventStore.events.length;
+      await findMe(shy, 'nobody');
+      assert.deepEqual(emitted(from), []);
+
+      from = app.eventStore.events.length;
+      await findMe(shy, 'chosen', ['+919500000104']);
+      assert.deepEqual(emitted(from).map((event) => event.recipients), [[friend.user_id]]);
+
+      from = app.eventStore.events.length;
+      await findMe(shy, 'everyone');
+      assert.deepEqual(emitted(from).map((event) => event.recipients), [[other.user_id]]);
+    });
+
+    test('a deleted account waits for no one', async () => {
+      const gone = await signupWithUsername(app, { phone: '+919500000106', username: 'gone_one' });
+      const stays = await signupWithUsername(app, { phone: '+919500000107', username: 'stays_one' });
+      await lookup(gone, '+919500000108');
+      await lookup(stays, '+919500000108');
+      const erased = await app.inject({
+        method: 'POST',
+        url: '/users/me/delete',
+        headers: bearer(gone.accesskey),
+        payload: { confirmation: 'DELETE gone_one' }
+      });
+      assert.equal(erased.statusCode, 200);
+      const joiner = await signupWithUsername(app, { phone: '+919500000108', username: 'joiner_two' });
+
+      const from = app.eventStore.events.length;
+      await findMe(joiner, 'everyone');
+      assert.deepEqual(emitted(from).map((event) => event.recipients), [[stays.user_id]]);
+    });
   });
 });

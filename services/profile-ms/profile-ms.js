@@ -82,7 +82,10 @@ const CONTACT_LOOKUP_MAX = 5000;
 const CHOSEN_MAX = 500;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 /** proto/v3-server-event-payload.proto `ServerEventType` */
-const SERVER_EVENT_TYPE = { PROFILE_EDITED: 6, USERNAME_CHANGED: 7 };
+const SERVER_EVENT_TYPE = { PROFILE_EDITED: 6, USERNAME_CHANGED: 7, CONTACT_JOINED: 60 };
+// decision 285: a number looked up and not found is remembered this long; the
+// app asks again at most every 15 minutes, which keeps it fresh
+const WATCH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** @type {import('protobufjs').Type} */
 let serverEventPayload = null;
@@ -1228,15 +1231,77 @@ class ProfileMs extends HttpServiceBase {
       // the caller's own number is in their own address book; nothing to chat about
       .filter((match) => match.user_id !== user.user_id);
     const findable = await this.findableBy(user, found);
+    const matches = found.filter((_, i) => findable[i]);
+    await this.watchMisses(user, hashOf, matches);
     return {
-      matches: found
-        .filter((_, i) => findable[i])
-        .map((match) => ({
-          phoneHash: hashOf.get(match.phoneKey),
-          user_id: match.user_id,
-          username: match.username || null
-        }))
+      matches: matches.map((match) => ({
+        phoneHash: hashOf.get(match.phoneKey),
+        user_id: match.user_id,
+        username: match.username || null
+      }))
     };
+  }
+
+  /**
+   * Decision 285: remember the numbers `user` looked up and may not find, by
+   * phone key only, so whoever owns one can tell them once they may
+   * (`announceFindable`). Best effort: the lookup answers either way.
+   * @param {import('./database/profile/profile-db').User} user
+   * @param {Map<string, string>} hashOf phone key → submitted hash
+   * @param {import('./database/profile/profile-db').User[]} matches
+   */
+  async watchMisses(user, hashOf, matches) {
+    const found = new Set(matches.map((match) => match.phoneKey));
+    found.add(user.phoneKey);
+    try {
+      await this.profileDB.watchPhoneKeys(
+        user.user_id,
+        [...hashOf.keys()].filter((key) => !found.has(key)),
+        new Date(Date.now() + WATCH_TTL_MS)
+      );
+    } catch (error) {
+      this.log.error(`Contact watch failed for ${user.user_id}: ${error.message}`);
+    }
+  }
+
+  /**
+   * Decision 285: `user` just said who may find them by phone. Everyone whose
+   * lookup missed their number and who may find them now hears CONTACT_JOINED,
+   * once, and looks their address book up again. Best effort, like a fanout.
+   * ponytail: one scrypt per waiting user for `chosen`, in the request; queue
+   * it if a popular number ever makes the save slow.
+   * @param {import('./database/profile/profile-db').User} user
+   * @param {string} mode
+   * @param {string[]} tokens the `chosen` list just saved
+   */
+  async announceFindable(user, mode, tokens) {
+    if (mode === 'nobody' || !this.newMessageTopic) return;
+    try {
+      let told = (await this.profileDB.watchersOf(user.phoneKey, new Date()))
+        .filter((id) => id !== user.user_id);
+      if (mode === 'chosen') {
+        const chosen = new Set(tokens);
+        const allowed = await Promise.all(told.map(async (id) => {
+          const watcher = await this.profileDB.getByUserId(id);
+          return !!watcher
+            && chosen.has(await discoveryToken(this.pepper, user.user_id, watcher.phoneKey));
+        }));
+        told = told.filter((_, i) => allowed[i]);
+      }
+      if (!told.length) return;
+      const event = {
+        version: 1,
+        type: SERVER_EVENT_TYPE.CONTACT_JOINED,
+        contactJoined: { userId: user.user_id }
+      };
+      // addressed like an invite (23.3): no channel is shared yet
+      await Promise.all(told.map((id) => this.publishServerEvent(
+        event, [id], dmChannelId(user.user_id, id), { peer: id, actor: user.user_id }
+      )));
+      await this.profileDB.unwatch({ phoneKey: user.phoneKey, userIds: told });
+    } catch (error) {
+      this.log.error(`Contact joined fanout failed for ${user.user_id}: ${error.message}`);
+    }
   }
 
   /**
@@ -1284,6 +1349,7 @@ class ProfileMs extends HttpServiceBase {
       discoverability: mode,
       discoveryTokens: mode === 'chosen' ? tokens : null
     });
+    await this.announceFindable(user, mode, tokens);
     return { mode, count: tokens.length };
   }
 
@@ -1328,6 +1394,8 @@ class ProfileMs extends HttpServiceBase {
     await this.leaveAllGroups(user.user_id);
     await this.deleteProfilePhoto(user.user_id, user.avatarUrl);
     await this.timeline.eraseAuthor(user.user_id);
+    // decision 285: the numbers they looked up
+    await this.profileDB.unwatch({ userId: user.user_id });
   }
 
   /** AUTH_CONTRACT 8.2 step 5 — channel-ms owns membership. Best effort, like the two above. */

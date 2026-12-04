@@ -22,6 +22,9 @@ class MongoProfileDB extends IProfileDB {
   /** @type { import('mongodb').Collection } */
   #collection;
 
+  /** @type { import('mongodb').Collection } decision 285 */
+  #watches;
+
   constructor(context) {
     super(context);
     this.#client = initMongoClient(context);
@@ -75,6 +78,30 @@ class MongoProfileDB extends IProfileDB {
       { limit: 1 }
     );
     return count > 0;
+  }
+
+  async watchPhoneKeys(userId, phoneKeys, expiresAt) {
+    if (!phoneKeys.length) return;
+    await this.#watches.bulkWrite(phoneKeys.map((phoneKey) => ({
+      updateOne: {
+        filter: { phoneKey, userId },
+        update: { $set: { expiresAt } },
+        upsert: true
+      }
+    })), { ordered: false });
+  }
+
+  async watchersOf(phoneKey, now) {
+    const rows = await this.#watches
+      .find({ phoneKey, expiresAt: { $gt: now } }, { projection: { _id: 0, userId: 1 } })
+      .toArray();
+    return rows.map((row) => row.userId);
+  }
+
+  async unwatch({ phoneKey, userIds, userId }) {
+    await this.#watches.deleteMany(
+      userId ? { userId } : { phoneKey, userId: { $in: userIds } }
+    );
   }
 
   async migratePhones(keyOf, fingerprint) {
@@ -154,6 +181,10 @@ class MongoProfileDB extends IProfileDB {
         partialFilterExpression: { deletedAt: { $type: 'null' }, phoneKey: { $type: 'string' } }
       }
     );
+    this.#watches = this.#client.db().collection('contact_watches');
+    await this.#watches.createIndex({ phoneKey: 1, userId: 1 }, { unique: true });
+    await this.#watches.createIndex({ userId: 1 });
+    await this.#watches.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     // partial index so the many `null` usernames do not collide with each other
     await this.#collection.createIndex(
       { usernameLower: 1 },

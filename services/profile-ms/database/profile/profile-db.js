@@ -134,6 +134,43 @@ class IProfileDB {
 
   /**
    * @abstract
+   * Decision 285: `_userId` looked these phone keys up and found no one it may
+   * find. Kept (or kept longer) until `_expiresAt`, so whoever they belong to
+   * can tell `_userId` when they become findable.
+   * @param {string} _userId
+   * @param {string[]} _phoneKeys
+   * @param {Date} _expiresAt
+   */
+  // eslint-disable-next-line no-unused-vars
+  async watchPhoneKeys(_userId, _phoneKeys, _expiresAt) {
+    throw new Error('Method not implemented');
+  }
+
+  /**
+   * @abstract
+   * Who looked `_phoneKey` up without finding it, and is still waiting at `_now`.
+   * @param {string} _phoneKey
+   * @param {Date} _now
+   * @returns {Promise<string[]>} user ids
+   */
+  // eslint-disable-next-line no-unused-vars
+  async watchersOf(_phoneKey, _now) {
+    throw new Error('Method not implemented');
+  }
+
+  /**
+   * @abstract
+   * Forget that `_userIds` wait for `_phoneKey` (they have been told), or,
+   * with only `_userId`, everything that user waits for (account deleted).
+   * @param {{phoneKey?: string, userIds?: string[], userId?: string}} _which
+   */
+  // eslint-disable-next-line no-unused-vars
+  async unwatch(_which) {
+    throw new Error('Method not implemented');
+  }
+
+  /**
+   * @abstract
    * Boot step (decision 223). Records the pepper's fingerprint on first run
    * and throws if the database was keyed with another pepper. Then turns
    * every row still holding the plain number (`phone`, `phoneHash`) into its
