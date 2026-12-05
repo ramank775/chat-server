@@ -26,6 +26,16 @@ const MAX_PHOTOS = 10;
 const MAX_AUDIENCE = 256;
 const MAX_EMOJI = 16;
 
+/**
+ * How a text post was composed: its background colour and font, shown as
+ * is (decision 288). Optional: an older app sends none and its posts look
+ * as they did.
+ */
+const style = Joi.object({
+  color: Joi.string().pattern(/^#[0-9a-fA-F]{6}$/),
+  font: Joi.string().pattern(/^[a-z-]{1,32}$/)
+}).allow(null);
+
 const userId = Joi.string().pattern(/^[0-9a-f]{9}$/);
 const postParams = Joi.object({ postId: Joi.string().uuid().required() });
 /** `<createdAt ms>_<postId>`: the last post of the page before. */
@@ -65,6 +75,7 @@ function viewerPost(post, viewer) {
     author: post.author,
     text: post.text || null,
     photos: post.photos,
+    ...(post.style && { style: post.style }),
     createdAt: post.createdAt.getTime(),
     myReaction: post.reactions[viewer]?.emoji || null
   };
@@ -83,6 +94,7 @@ function ownPost(post) {
     author: post.author,
     text: post.text || null,
     photos: post.photos,
+    ...(post.style && { style: post.style }),
     createdAt: post.createdAt.getTime(),
     audience: post.audience,
     reactions: reactionList(post)
@@ -126,6 +138,7 @@ class Timeline {
           )
           .max(MAX_PHOTOS)
           .default([]),
+        style,
         audience: Joi.array().items(userId).min(1).max(MAX_AUDIENCE).unique().required()
       }).required()
     });
@@ -164,7 +177,7 @@ class Timeline {
 
   async createPost(req, res) {
     const { user } = req.pre.auth;
-    const { postId, text, photos, audience } = req.payload;
+    const { postId, text, photos, style: look, audience } = req.payload;
     if (!text && !photos.length) {
       return res.response(errorEnvelope('EMPTY_POST', 'A post needs text or a photo')).code(400);
     }
@@ -188,6 +201,7 @@ class Timeline {
       author: user.user_id,
       text: text || null,
       photos,
+      ...(look && { style: look }),
       audience: reach,
       createdAt: new Date()
     };

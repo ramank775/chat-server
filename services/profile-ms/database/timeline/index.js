@@ -7,7 +7,9 @@ const pg = require('./pg-timeline-db');
  * calls with the same objects:
  *
  * Post `{postId, author, text, photos: [{fileId, width, height}],
- *   audience: [user_id], reactions: {user_id: {emoji, at}}, createdAt: Date}`.
+ *   style?: {color, font}, audience: [user_id],
+ *   reactions: {user_id: {emoji, at}}, createdAt: Date}` (pg reads a missing
+ *   style back as null).
  *
  * - `insertPost(post)` -> false when `postId` exists already
  * - `getPost(postId)` -> Post | null

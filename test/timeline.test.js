@@ -79,6 +79,22 @@ describe('timeline', () => {
     assert.equal((await feed(ravi)).posts[0].myReaction, null);
   });
 
+  test('a text post keeps the colour and font it was composed in', async () => {
+    const look = { color: '#5E35B1', font: 'serif' };
+    const res = await post(meena, { text: 'Good morning', style: look, audience: [ravi.user_id] });
+    assert.equal(res.statusCode, 201);
+    assert.deepEqual(body(res).style, look);
+    const seen = (await feed(ravi)).posts.find((p) => p.postId === body(res).postId);
+    assert.deepEqual(seen.style, look, 'the audience sees it as composed');
+    const mine = body(await call(meena, 'GET', '/timeline/posts/mine')).posts;
+    assert.deepEqual(mine.find((p) => p.postId === body(res).postId).style, look);
+
+    const plain = body(await post(meena, { text: 'no look', style: null, audience: [ravi.user_id] }));
+    assert.equal('style' in plain, false, 'no style, no field: an old post reads as before');
+    const bad = await post(meena, { text: 'x', style: { color: 'red' }, audience: [ravi.user_id] });
+    assert.equal(bad.statusCode, 400);
+  });
+
   test('only the poster deletes; the photos go with the post', async () => {
     const { postId } = body(await post(asha, {
       photos: [{ fileId: 'f-gone-1' }, { fileId: 'f-gone-2' }],

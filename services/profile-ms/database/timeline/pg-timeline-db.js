@@ -13,9 +13,10 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS timeline_posts_audience ON timeline_posts USING gin (audience);
   CREATE INDEX IF NOT EXISTS timeline_posts_author ON timeline_posts (author, created_at DESC, post_id DESC);
   CREATE INDEX IF NOT EXISTS timeline_posts_created ON timeline_posts (created_at);
+  ALTER TABLE timeline_posts ADD COLUMN IF NOT EXISTS style jsonb;
 `;
 
-const POST = `post_id::text AS "postId", author, text, photos, audience, reactions,
+const POST = `post_id::text AS "postId", author, text, photos, style, audience, reactions,
   created_at AS "createdAt"`;
 
 class PgTimelineDB {
@@ -30,11 +31,12 @@ class PgTimelineDB {
     await ensureSchema(this.#pool, SCHEMA);
   }
 
-  async insertPost({ postId, author, text, photos, audience, createdAt }) {
+  async insertPost({ postId, author, text, photos, style, audience, createdAt }) {
     const { rowCount } = await this.#pool.query(
-      `INSERT INTO timeline_posts (post_id, author, text, photos, audience, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (post_id) DO NOTHING`,
-      [postId, author, text, JSON.stringify(photos), audience, createdAt]
+      `INSERT INTO timeline_posts (post_id, author, text, photos, style, audience, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (post_id) DO NOTHING`,
+      [postId, author, text, JSON.stringify(photos), style ? JSON.stringify(style) : null,
+        audience, createdAt]
     );
     return rowCount === 1;
   }
