@@ -133,7 +133,12 @@ class Timeline {
             Joi.object({
               fileId: Joi.string().max(128).required(),
               width: Joi.number().integer().min(0).max(100000).default(0),
-              height: Joi.number().integer().min(0).max(100000).default(0)
+              height: Joi.number().integer().min(0).max(100000).default(0),
+              // a video (decision 294): how long, and its first frame as
+              // its own upload; a photo has none of these, as before
+              video: Joi.boolean().valid(true),
+              durationMs: Joi.number().integer().min(0).max(86400000),
+              thumb: Joi.string().max(128)
             })
           )
           .max(MAX_PHOTOS)
@@ -272,10 +277,13 @@ class Timeline {
     }
   }
 
-  /** media-ms deletes a file only for its uploader: the poster. Best effort. */
+  /**
+   * media-ms deletes a file only for its uploader: the poster. Best effort.
+   * A video's first frame is a file of its own and goes too.
+   */
   async deletePhotos(posts) {
     const deletes = posts.flatMap((post) =>
-      post.photos.map(({ fileId }) =>
+      post.photos.flatMap(({ fileId, thumb }) => (thumb ? [fileId, thumb] : [fileId])).map((fileId) =>
         this.service.mediaClient
           .post('/_internal/files/delete', { fileId, owner: post.author })
           .catch((error) =>

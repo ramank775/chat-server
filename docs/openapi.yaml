@@ -144,6 +144,20 @@ components:
           type: integer
         height:
           type: integer
+        video:
+          type: boolean
+          enum: [true]
+          description: >-
+            Set on a video (decision 294); absent on a photo. Old clients
+            that do not know it treat the item as a photo.
+        durationMs:
+          type: integer
+          description: A video's length.
+        thumb:
+          type: string
+          description: >-
+            A video's first frame, an upload of its own (category
+            `timeline`), shown until the video plays; deleted with the post.
     TimelinePostStyle:
       type: object
       additionalProperties: false

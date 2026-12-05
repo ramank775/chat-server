@@ -6,7 +6,7 @@ const pg = require('./pg-timeline-db');
  * picks (posts live next to their authors). Both stores answer the same
  * calls with the same objects:
  *
- * Post `{postId, author, text, photos: [{fileId, width, height}],
+ * Post `{postId, author, text, photos: [{fileId, width, height, video?, durationMs?, thumb?}],
  *   style?: {color, font}, audience: [user_id],
  *   reactions: {user_id: {emoji, at}}, createdAt: Date}` (pg reads a missing
  *   style back as null).

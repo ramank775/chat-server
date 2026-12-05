@@ -95,6 +95,25 @@ describe('timeline', () => {
     assert.equal(bad.statusCode, 400);
   });
 
+  test('a post can carry a video, its length and first frame (decision 294)', async () => {
+    const clip = { fileId: 'f-clip', width: 720, height: 1280, video: true, durationMs: 12000, thumb: 'f-clip-thumb' };
+    const res = await post(asha, {
+      text: 'Ganpati visarjan',
+      photos: [{ fileId: 'f-photo', width: 4, height: 3 }, clip],
+      audience: [ravi.user_id]
+    });
+    assert.equal(res.statusCode, 201);
+    const seen = (await feed(ravi)).posts.find((p) => p.postId === body(res).postId);
+    assert.deepEqual(seen.photos, [{ fileId: 'f-photo', width: 4, height: 3 }, clip],
+      'a photo reads as before; the video as sent');
+    const bad = await post(asha, { photos: [{ fileId: 'f-x', video: false }], audience: [ravi.user_id] });
+    assert.equal(bad.statusCode, 400, 'video is true or absent');
+
+    assert.equal((await call(asha, 'DELETE', `/timeline/posts/${body(res).postId}`)).statusCode, 204);
+    assert.deepEqual(app.fileDeletes.slice(-3).map((d) => d.fileId), ['f-photo', 'f-clip', 'f-clip-thumb'],
+      'the first frame goes with the video');
+  });
+
   test('only the poster deletes; the photos go with the post', async () => {
     const { postId } = body(await post(asha, {
       photos: [{ fileId: 'f-gone-1' }, { fileId: 'f-gone-2' }],
