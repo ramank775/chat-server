@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const sample = require('./fixtures/key-attestation-tee.json');
 const grapheneos = require('./fixtures/key-attestation-grapheneos.json');
 const { verifyKeyAttestation } = require('../services/profile-ms/key-attestation');
-const { startProfileMs } = require('./helpers/profile-ms');
+const { startProfileMs, signupWithUsername, bearer } = require('./helpers/profile-ms');
 
 const expect = {
   challenge: Buffer.from(sample.challenge),
@@ -100,5 +100,57 @@ describe('/auth/otp with --otp-attestation=on (decision 278)', () => {
 
     const none = await post('/auth/otp/send', { phone: '+919000001004', deviceId: 'd1' });
     assert.equal(none.statusCode, 429, 'so is a send without one');
+  });
+});
+
+describe('a signed-in phone attests without signing in again (decision 296)', () => {
+  /** @type {Awaited<ReturnType<typeof startProfileMs>>} */
+  let app;
+  let user;
+
+  before(async () => {
+    app = await startProfileMs('profile_ms_test_attest_device', {
+      flags: [
+        '--otp-attestation=on',
+        `--attestation-package=${sample.packageName}`,
+        `--attestation-cert-digests=${sample.certDigest}`
+      ]
+    });
+    app.server.revocations = { get: async () => new Set() };
+    user = await signupWithUsername(app, { phone: '+919000002001', username: 'att_device' });
+  });
+
+  after(async () => {
+    await app.stop();
+  });
+
+  /** What the session row holds, on either database. */
+  const recorded = async () => {
+    if (process.env.TEST_DB === 'pg') {
+      const { rows } = await app.raw.query('SELECT attestation FROM sessions WHERE user_id = $1', [user.user_id]);
+      return rows[0].attestation;
+    }
+    return (await app.raw.collection('sessions').findOne({ user_id: user.user_id })).attestation;
+  };
+
+  test('it is checked like a sign-in\'s, recorded on the session, once per challenge', async () => {
+    const attest = (headers) => app.inject({
+      method: 'POST',
+      url: '/users/me/attestation',
+      headers,
+      payload: { challenge: Buffer.from(sample.challenge).toString('base64url'), chain: sample.chain }
+    });
+    assert.equal((await attest({})).statusCode, 401, 'signed in only');
+    // "abc" was never issued: its first use counts as the issue
+    const first = await attest(bearer(user.accesskey));
+    assert.equal(first.statusCode, 422);
+    assert.equal(JSON.parse(first.payload).error.code, 'ATTESTATION_INVALID');
+    assert.equal((await recorded()) ?? null, null, 'nothing recorded yet');
+    assert.equal((await attest(bearer(user.accesskey))).statusCode, 204);
+    const saved = await recorded();
+    assert.equal(saved.securityLevel, 'TrustedEnvironment');
+    assert.equal(saved.bootState, 'Unverified');
+    assert.ok(saved.at, 'when');
+    assert.equal((await attest(bearer(user.accesskey))).statusCode, 422, 'a challenge is used once');
   });
 });

@@ -26,6 +26,8 @@
  * @property {Date} expiresAt accesskey expiry (30d)
  * @property {Date} refreshTokenExpiresAt (90d)
  * @property {Date?} revokedAt
+ * @property {{securityLevel: string, bootState: string, at: Date}} [attestation]
+ *   decision 296: the phone attested after signing in; a new sign-in drops it
  */
 
 /**
@@ -127,6 +129,19 @@ class IAuthDB {
    */
   // eslint-disable-next-line no-unused-vars
   async consumeOtpSession(_sessionId) {
+    throw new Error('Method not implemented');
+  }
+
+  /**
+   * @abstract
+   * Decision 296: record that this signed-in device attested.
+   * @param {string} _userId
+   * @param {string} _deviceId
+   * @param {{securityLevel: string, bootState: string, at: Date}} _attestation
+   * @returns {Promise<void>}
+   */
+  // eslint-disable-next-line no-unused-vars
+  async setSessionAttestation(_userId, _deviceId, _attestation) {
     throw new Error('Method not implemented');
   }
 

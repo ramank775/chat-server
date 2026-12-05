@@ -608,6 +608,46 @@ paths:
           $ref: '#/components/responses/AuthError'
         '429':
           description: RATE_LIMITED (retryAfterSec 60)
+  /v3.0/users/me/attestation:
+    post:
+      tags:
+        - v3.0 > Auth
+      summary: A signed-in device attests without signing in again
+      description: >-
+        Decision 296. For phones that signed in before attestation (builds
+        up to 90) or whose sign-in was not attested: the same `{challenge,
+        chain}` as /auth/otp/send's `attestation`, over a fresh
+        /auth/otp/challenge, checked the same way, and recorded on the
+        device's session as `attestation: {securityLevel, bootState, at}`.
+        A new sign-in replaces the session and drops it. 10 an hour per user.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, chain]
+              properties:
+                challenge:
+                  type: string
+                  pattern: '^[\w-]{1,64}$'
+                chain:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    description: a certificate, base64 DER, leaf first
+      responses:
+        '204':
+          description: verified and recorded
+        '401':
+          $ref: '#/components/responses/AuthError'
+        '422':
+          description: ATTESTATION_INVALID (did not verify, or the challenge was unknown or used)
+        '429':
+          description: RATE_LIMITED
   /v3.0/users/me/discoverability:
     put:
       tags:

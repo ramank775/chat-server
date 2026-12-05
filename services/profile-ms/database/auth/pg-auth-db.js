@@ -80,6 +80,7 @@ const SCHEMA = `
     PRIMARY KEY (user_id, device_id)
   );
   CREATE INDEX IF NOT EXISTS sessions_accesskey ON sessions (accesskey);
+  ALTER TABLE sessions ADD COLUMN IF NOT EXISTS attestation jsonb;
   CREATE INDEX IF NOT EXISTS sessions_refresh_token_hash ON sessions (refresh_token_hash);
 `;
 
@@ -156,9 +157,18 @@ class PgAuthDB extends IAuthDB {
          created_at = EXCLUDED.created_at,
          expires_at = EXCLUDED.expires_at,
          refresh_token_expires_at = EXCLUDED.refresh_token_expires_at,
-         revoked_at = EXCLUDED.revoked_at`,
+         revoked_at = EXCLUDED.revoked_at,
+         attestation = NULL`,
       SESSION_FIELDS.map((field) => session[field])
     );
+  }
+
+  async setSessionAttestation(userId, deviceId, attestation) {
+    await this.#pool.query('UPDATE sessions SET attestation = $3 WHERE user_id = $1 AND device_id = $2', [
+      userId,
+      deviceId,
+      JSON.stringify(attestation)
+    ]);
   }
 
   async getLiveSessionByAccesskey(accesskey, now) {

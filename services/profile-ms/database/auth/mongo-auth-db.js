@@ -69,6 +69,10 @@ class MongoAuthDB extends IAuthDB {
     await this.#sessions.replaceOne({ user_id: userId, deviceId }, { ...session }, { upsert: true });
   }
 
+  async setSessionAttestation(userId, deviceId, attestation) {
+    await this.#sessions.updateOne({ user_id: userId, deviceId }, { $set: { attestation } });
+  }
+
   async getLiveSessionByAccesskey(accesskey, now) {
     return this.#sessions.findOne(
       { accesskey, revokedAt: null, expiresAt: { $gt: now } },

@@ -356,6 +356,21 @@ class ProfileMs extends HttpServiceBase {
     this.addRoute('/auth/otp/challenge', 'POST', this.guard(this.otpChallenge));
 
     this.addRoute(
+      '/users/me/attestation',
+      'POST',
+      this.guard(this.attestDevice),
+      {
+        pre: [this.authPre()],
+        validate: {
+          payload: Joi.object({
+            challenge: Joi.string().pattern(/^[\w-]{1,64}$/).required(),
+            chain: Joi.array().items(Joi.string().max(16384)).max(10).required()
+          }).required()
+        }
+      }
+    );
+
+    this.addRoute(
       '/auth/otp/send',
       'POST',
       this.guard(this.otpSend),
@@ -688,12 +703,23 @@ class ProfileMs extends HttpServiceBase {
    */
   async isAttested(attestation) {
     if (this.options.otpAttestation !== 'on') return true;
-    if (!attestation) return false;
+    return (await this.verifyAttestation(attestation, 'OTP')) !== null;
+  }
+
+  /**
+   * A key attestation over a challenge nobody used yet: its security level
+   * and boot state, or null. Never throws.
+   * @param {{challenge: string, chain: string[]} | undefined} attestation
+   * @param {string} what for the log
+   * @returns {Promise<{securityLevel: string, bootState: string} | null>}
+   */
+  async verifyAttestation(attestation, what) {
+    if (!attestation) return null;
     // /otp/challenge counted 1, so its first use counts 2; a replay counts more
     const uses = await this.memCache.incr(`otp:challenge:${attestation.challenge}`, CHALLENGE_TTL_SEC);
     if (uses !== 2) {
-      this.log.info('OTP attestation rejected: unknown or used challenge');
-      return false;
+      this.log.info(`${what} attestation rejected: unknown or used challenge`);
+      return null;
     }
     try {
       this.revocations ??= new RevocationList(this.log);
@@ -703,12 +729,34 @@ class ProfileMs extends HttpServiceBase {
         certDigests: this.options.attestationCertDigests,
         revoked: await this.revocations.get()
       });
-      this.log.info(`OTP attestation ok: ${attested.securityLevel}, boot ${attested.bootState}`);
-      return true;
+      this.log.info(`${what} attestation ok: ${attested.securityLevel}, boot ${attested.bootState}`);
+      return { securityLevel: attested.securityLevel, bootState: attested.bootState };
     } catch (error) {
-      this.log.info(`OTP attestation rejected: ${error.message}`);
-      return false;
+      this.log.info(`${what} attestation rejected: ${error.message}`);
+      return null;
     }
+  }
+
+  /**
+   * Decision 296: a phone signed in before attestation (builds up to 90),
+   * or whose sign-in was not attested, attests now over an /otp/challenge,
+   * without signing in again. Recorded on its session; a new sign-in
+   * starts it over.
+   */
+  async attestDevice(req, res) {
+    const { session, user } = req.pre.auth;
+    await this.rateLimit(`attest:rate:${user.user_id}:h`, 10, 3600, 'user');
+    const attested = await this.verifyAttestation(req.payload, 'Device');
+    if (!attested) {
+      return res
+        .response(errorEnvelope('ATTESTATION_INVALID', 'The attestation could not be verified'))
+        .code(422);
+    }
+    await this.context.authDB.setSessionAttestation(user.user_id, session.deviceId, {
+      ...attested,
+      at: new Date()
+    });
+    return res.response().code(204);
   }
 
   async otpSend(req, res) {
