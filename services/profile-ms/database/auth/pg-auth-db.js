@@ -173,7 +173,7 @@ class PgAuthDB extends IAuthDB {
 
   async getLiveSessionByAccesskey(accesskey, now) {
     return this.#one(
-      `SELECT ${SESSION} FROM sessions
+      `SELECT ${SESSION}, attestation FROM sessions
        WHERE accesskey = $1 AND revoked_at IS NULL AND expires_at > $2 LIMIT 1`,
       [accesskey, now]
     );

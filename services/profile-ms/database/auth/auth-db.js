@@ -26,8 +26,9 @@
  * @property {Date} expiresAt accesskey expiry (30d)
  * @property {Date} refreshTokenExpiresAt (90d)
  * @property {Date?} revokedAt
- * @property {{securityLevel: string, bootState: string, at: Date}} [attestation]
- *   decision 296: the phone attested after signing in; a new sign-in drops it
+ * @property {{securityLevel: string, bootState: string, at: Date, kid: string, publicKey: string}} [attestation]
+ *   decision 296: the phone attested after signing in; a new sign-in drops it.
+ *   Decision 297: kid + publicKey (SPKI, base64 DER) check its attestation JWTs.
  */
 
 /**

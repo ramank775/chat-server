@@ -5,6 +5,7 @@ const sample = require('./fixtures/key-attestation-tee.json');
 const grapheneos = require('./fixtures/key-attestation-grapheneos.json');
 const { verifyKeyAttestation } = require('../services/profile-ms/key-attestation');
 const { startProfileMs, signupWithUsername, bearer } = require('./helpers/profile-ms');
+const { verifyAttestationJwt } = require('../services/profile-ms/attestation-jwt');
 
 const expect = {
   challenge: Buffer.from(sample.challenge),
@@ -146,11 +147,64 @@ describe('a signed-in phone attests without signing in again (decision 296)', ()
     assert.equal(first.statusCode, 422);
     assert.equal(JSON.parse(first.payload).error.code, 'ATTESTATION_INVALID');
     assert.equal((await recorded()) ?? null, null, 'nothing recorded yet');
-    assert.equal((await attest(bearer(user.accesskey))).statusCode, 204);
+    const ok = await attest(bearer(user.accesskey));
+    assert.equal(ok.statusCode, 200);
+    const leaf = Buffer.from(sample.chain[0], 'base64');
+    assert.deepEqual(JSON.parse(ok.payload), { kid: crypto.createHash('sha256').update(leaf).digest('base64url') },
+      'decision 297: the kid its JWTs will name');
     const saved = await recorded();
+    assert.equal(saved.kid, JSON.parse(ok.payload).kid);
+    assert.ok(saved.publicKey, 'the key its JWTs are checked with');
     assert.equal(saved.securityLevel, 'TrustedEnvironment');
     assert.equal(saved.bootState, 'Unverified');
     assert.ok(saved.at, 'when');
     assert.equal((await attest(bearer(user.accesskey))).statusCode, 422, 'a challenge is used once');
+
+    const me = await app.inject({
+      method: 'GET',
+      url: '/users/me',
+      headers: { ...bearer(user.accesskey), 'x-attestation': 'not.a.jwt' }
+    });
+    assert.equal(me.statusCode, 200, 'decision 297: a bad attestation JWT is only logged, for now');
+  });
+});
+
+describe('the device attestation JWT (decision 297)', () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const session = {
+    user_id: 'u12345678',
+    deviceId: 'd1',
+    attestation: { kid: 'k1', publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64') }
+  };
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = 1_800_000_000_000;
+  const jwt = (claims, header = { alg: 'ES256', kid: 'k1' }, key = privateKey) => {
+    const input = `${b64(header)}.${b64(claims)}`;
+    const sig = crypto.sign('sha256', Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' });
+    return `${input}.${sig.toString('base64url')}`;
+  };
+  const good = { sub: 'u12345678', did: 'd1', iat: now / 1000, exp: now / 1000 + 7 * 86400 };
+  const check = (token) => verifyAttestationJwt(token, session, { maxTtlSec: 7 * 86400 + 3600, now });
+
+  test('one signed by the registered key, for this session, not expired, passes', () => {
+    assert.equal(check(jwt(good)).did, 'd1');
+  });
+
+  test('anything else is rejected, with why', () => {
+    const other = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
+    const { exp, ...noExp } = good;
+    assert.ok(exp);
+    const cases = [
+      [jwt(noExp), /no exp/],
+      [jwt({ ...good, exp: now / 1000 - 1 }), /expired/],
+      [jwt({ ...good, exp: now / 1000 + 30 * 86400 }), /too far/],
+      [jwt({ ...good, sub: 'u99999999' }), /not this session/],
+      [jwt({ ...good, did: 'd2' }), /not this session/],
+      [jwt(good, { alg: 'ES256', kid: 'k2' }), /unknown kid/],
+      [jwt(good, { alg: 'none', kid: 'k1' }), /ES256/],
+      [jwt(good, undefined, other), /bad signature/],
+      ['garbage', /not a JWT/]
+    ];
+    cases.forEach(([token, why]) => assert.throws(() => check(token), why));
   });
 });

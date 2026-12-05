@@ -36,6 +36,7 @@ const {
 } = require('./phone-key');
 const { Timeline, addTimelineOptions } = require('./timeline');
 const { verifyKeyAttestation, RevocationList } = require('./key-attestation');
+const { attestationKeyOf, verifyAttestationJwt } = require('./attestation-jwt');
 const timelineDB = require('./database/timeline');
 const { uuidv4, hashSecret, verifySecret, sha256, errorEnvelope } = require('../../helper');
 
@@ -147,6 +148,12 @@ function parseOptions(argv) {
     'OTP sends per hour without a valid attestation, all of them together'
   ).argParser(Number).default(20).env('OTP_RATE_UNATTESTED_HOUR'));
   cmd.option('--attestation-package <name>', 'Android package an attestation must name', 'com.one9x.vartalap');
+  cmd.option(
+    '--attestation-jwt-days <days>',
+    'How far ahead a device attestation JWT may expire (decision 297)',
+    (d) => Number(d),
+    7
+  );
   cmd.option(
     '--attestation-cert-digests <sha256,...>',
     'App signing certificates an attestation may name',
@@ -668,7 +675,28 @@ class ProfileMs extends HttpServiceBase {
     if (gated && !user.username) {
       throw new AuthError(403, 'USERNAME_REQUIRED', 'Set a username before using this route');
     }
+    this.observeAttestation(req.headers['x-attestation'], session);
     return { session, user };
+  }
+
+  /**
+   * Decision 297: what the device's attestation JWT says, logged once per
+   * token. Not enforced yet: a missing or bad one never fails a request
+   * (a later release turns that on).
+   */
+  observeAttestation(token, session) {
+    if (!token) return;
+    const seen = crypto.createHash('sha256').update(token).digest('base64url');
+    this.seenAttestations ??= new Set();
+    if (this.seenAttestations.has(seen)) return;
+    if (this.seenAttestations.size > 10000) this.seenAttestations.clear();
+    this.seenAttestations.add(seen);
+    try {
+      verifyAttestationJwt(token, session, { maxTtlSec: this.options.attestationJwtDays * 86400 + 3600 });
+      this.log.info(`Attestation JWT ok for ${session.user_id}/${session.deviceId}`);
+    } catch (error) {
+      this.log.info(`Attestation JWT rejected for ${session.user_id}/${session.deviceId}: ${error.message}`);
+    }
   }
 
   /**
@@ -741,7 +769,8 @@ class ProfileMs extends HttpServiceBase {
    * Decision 296: a phone signed in before attestation (builds up to 90),
    * or whose sign-in was not attested, attests now over an /otp/challenge,
    * without signing in again. Recorded on its session; a new sign-in
-   * starts it over.
+   * starts it over. Decision 297: the attested key is kept too, named by
+   * `kid`, for the device's attestation JWTs.
    */
   async attestDevice(req, res) {
     const { session, user } = req.pre.auth;
@@ -752,11 +781,13 @@ class ProfileMs extends HttpServiceBase {
         .response(errorEnvelope('ATTESTATION_INVALID', 'The attestation could not be verified'))
         .code(422);
     }
+    const key = attestationKeyOf(req.payload.chain[0]);
     await this.context.authDB.setSessionAttestation(user.user_id, session.deviceId, {
       ...attested,
+      ...key,
       at: new Date()
     });
-    return res.response().code(204);
+    return { kid: key.kid };
   }
 
   async otpSend(req, res) {
