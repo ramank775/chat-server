@@ -121,3 +121,7 @@ dist
 kafka
 *.local.*
 .claude/
+
+# decision 282: the operator's placeholder numbers (reviewers' fixed code);
+# the tracked template is placeholder-numbers.example.txt
+deployment/config/otp/placeholder-numbers.txt
