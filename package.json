@@ -56,5 +56,8 @@
     "eslint-plugin-react-hooks": "^4.6.2",
     "husky": "^8.0.3",
     "prettier": "3.0.3"
+  },
+  "overrides": {
+    "flat-cache": "^4.0.1"
   }
 }
