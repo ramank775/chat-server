@@ -2,14 +2,13 @@ name: "ci"
 
 on:
   push:
-    # The working branch (v3.0) runs nothing on push; a v* tag runs it all.
+    # A push to master runs the checks; a v* tag also publishes.
     branches:
       - "master"
     tags:
       - "v*"
   pull_request:
     branches:
-      - "v3.0"
       - "master"
   # conformance (below) needs the whole microservice stack: by hand from the
   # Actions tab, or on a v* tag
