@@ -171,6 +171,7 @@ class HttpServiceBase extends ServiceBase {
       this.server.decorateRequest('internal', false);
       this.server.decorateRequest('pre', null);
       this.server.decorateRequest('startTime', null);
+      this.server.decorateRequest('refused', null);
 
       const { minAppBuild = 0, latestAppBuild = 0 } = this.options;
       this.server.addHook('onRequest', (req, reply, done) => {
@@ -210,6 +211,24 @@ class HttpServiceBase extends ServiceBase {
         })
         done();
       });
+
+      // A request that fails says so, with its error code and, for a refused
+      // payload, which fields broke which rule (never the values sent): the
+      // "new request" line alone could not tell an upload refused as too big
+      // from one that went in. Same request id as that line.
+      this.server.addHook('onSend', (req, reply, payload, done) => {
+        if (reply.statusCode >= 400) {
+          let code = '';
+          try {
+            code = JSON.parse(payload).error.code || '';
+          } catch (_) {
+            // not an envelope: the status stands
+          }
+          const why = req.refused ? ` (${req.refused})` : '';
+          this.log.info(`${req.method} ${req.url.split('?')[0]} -> ${reply.statusCode} ${code}${why}`);
+        }
+        done(null, payload);
+      });
     }
 
     // Everything below is fastify-encapsulated, so when mounted it covers this
@@ -239,6 +258,7 @@ class HttpServiceBase extends ServiceBase {
       let { message } = error;
       if (error.details) {
         message = error.details.map((detail) => detail.message).join('\n');
+        req.refused = error.details.map((detail) => `${detail.path.join('.')} ${detail.type}`).join(', ');
       } else if (error.code === 'FST_ERR_CTP_INVALID_JSON_BODY') {
         message = 'Invalid request payload JSON format';
       }
