@@ -12,3 +12,9 @@ COPY vendors /app/vendors
 RUN npm ci --ignore-scripts
 
 COPY . /app/
+# decision 322: `docker compose exec app vartalap status`
+RUN ln -s /app/bin/vartalap.js /usr/local/bin/vartalap
+
+# last, so a new tag never rebuilds the npm layer
+ARG VERSION=dev
+ENV APP_VERSION=$VERSION

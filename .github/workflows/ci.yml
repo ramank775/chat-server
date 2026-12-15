@@ -121,6 +121,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ vars.REGISTRY_IMAGE }}:${{ github.ref_name }}
+          # `vartalap status` shows it (decision 322)
+          build-args: VERSION=${{ github.ref_name }}
 
   # The conformance suite (test/conformance) against the microservice layout
   # (decision 191): this commit's image, docker-compose.infra.yml plus

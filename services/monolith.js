@@ -13,6 +13,7 @@ const DeliveryManager = require('../libs/delivery-manager');
 const UndeliveredQueue = require('../libs/delivery-manager/undelivered-queue');
 const { EnvelopeEvent } = require('../libs/v3-envelope');
 const { errorEnvelope } = require('../helper');
+const { serverStatus } = require('./server-status');
 
 const profileMs = require('./profile-ms/profile-ms');
 const { profileDB } = require('./profile-ms/database');
@@ -205,6 +206,8 @@ class Monolith extends HttpServiceBase {
     /** Every `/_internal/...` route, collected while the services mount. */
     this.internalRoutes = context.internalRoutes;
     this.profile = context.profileService;
+    /** Null in tests that mount no real gateway: `/_internal/status` is off then. */
+    this.gateway = context.gateway || null;
   }
 
   async init() {
@@ -233,6 +236,10 @@ class Monolith extends HttpServiceBase {
         return reply;
       });
       this.internalRoutes.forEach((route) => app.route(route));
+      // decision 322: `vartalap status`, run inside the container
+      if (this.gateway) {
+        app.get('/_internal/status', () => serverStatus(this.context, this.gateway.sessions.values()));
+      }
     });
 
     this.workers.forEach((worker) => worker.init());
@@ -317,6 +324,7 @@ async function initResources(options) {
   return {
     ...shared,
     profileService: profile,
+    gateway,
     internalRoutes,
     workers: [worker],
     mounts: [
