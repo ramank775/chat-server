@@ -1,5 +1,6 @@
 const { test, before, after, describe } = require('node:test');
 const assert = require('node:assert/strict');
+const { sha256 } = require('../helper');
 const { startProfileMs, signup, signupWithUsername, bearer } = require('./helpers/profile-ms');
 
 describe('auth/session and the /auth subrequest', () => {
@@ -186,11 +187,30 @@ describe('auth/session and the /auth subrequest', () => {
     assert.equal(res.headers['x-user'], session.user_id);
   });
 
+  test('only the hash of an accesskey is stored; a plain one from before still works', async () => {
+    const session = await signup(app, { phone: '+919100000008', deviceId: 'd1' });
+    const me = (key) => app.inject({ method: 'GET', url: '/users/me', headers: bearer(key) });
+    const sessions = app.db.collection('sessions');
+    const stored = async () => (await sessions.findOne({ user_id: session.user_id })).accesskey;
+    assert.equal(await stored(), sha256(session.accesskey));
+    assert.equal((await me(await stored())).statusCode, 401, 'what the database holds signs nobody in');
+
+    const next = JSON.parse((await refresh({ refreshToken: session.refreshToken, deviceId: 'd1' })).payload);
+    assert.equal(await stored(), sha256(next.accesskey), 'nor does a refresh store the key');
+
+    // as a server before decision 328 left it, then started on this version, twice
+    await sessions.updateOne({ user_id: session.user_id }, { $set: { accesskey: next.accesskey } });
+    await app.server.context.authDB.init();
+    await app.server.context.authDB.init();
+    assert.equal(await stored(), sha256(next.accesskey));
+    assert.equal((await me(next.accesskey)).statusCode, 200);
+  });
+
   test('an expired accesskey is 401', async () => {
     const session = await signup(app, { phone: '+919100000007', deviceId: 'd1' });
     await app.db
       .collection('sessions')
-      .updateOne({ accesskey: session.accesskey }, { $set: { expiresAt: new Date(Date.now() - 1) } });
+      .updateOne({ accesskey: sha256(session.accesskey) }, { $set: { expiresAt: new Date(Date.now() - 1) } });
     const res = await app.inject({ method: 'GET', url: '/users/me', headers: bearer(session.accesskey) });
     assert.equal(res.statusCode, 401);
     assert.equal(JSON.parse(res.payload).error.code, 'INVALID_ACCESSKEY');

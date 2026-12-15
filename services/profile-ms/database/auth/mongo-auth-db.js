@@ -1,5 +1,6 @@
 const { IAuthDB } = require('./auth-db');
 const { addMongodbOptions, initMongoClient } = require('../../../../libs/mongo-utils');
+const { sha256 } = require('../../../../helper');
 
 const OTP_SESSION_TTL_SEC = 600;
 const PROJECTION = { projection: { _id: 0 } };
@@ -173,6 +174,12 @@ class MongoAuthDB extends IAuthDB {
     );
     await this.#sessions.createIndex({ user_id: 1, deviceId: 1 }, { unique: true });
     await this.#sessions.createIndex({ accesskey: 1 });
+    // decision 328: accesskey holds the key's sha256, so a copy of the database
+    // signs nobody in. A row from before holds the key itself, a UUID: hashed
+    // here, its phone stays signed in.
+    const plain = await this.#sessions.find({ accesskey: /^.{36}$/ }).toArray();
+    await Promise.all(plain.map(({ _id, accesskey }) =>
+      this.#sessions.updateOne({ _id, accesskey }, { $set: { accesskey: sha256(accesskey) } })));
     await this.#sessions.createIndex({ refreshTokenHash: 1 });
   }
 
