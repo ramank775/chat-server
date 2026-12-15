@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
 const http = require('http');
+const webpush = require('web-push');
 const { Implementation: WebPush } = require('../pns/webpush-pn-service');
 
 /** A stand-in for Google's token endpoint and FCM, recording each request. */
@@ -41,13 +42,13 @@ function serviceAccount(tokenUri) {
 }
 
 async function service(google, base64, logs = []) {
-  const ecdh = crypto.createECDH('prime256v1');
-  ecdh.generateKeys();
+  // createECDH drops a leading zero byte, 1 key in 256, and web-push refuses it
+  const vapid = webpush.generateVAPIDKeys();
   const pns = new WebPush({
     options: {
       vapidSubject: 'mailto:test@example.com',
-      vapidPublicKey: ecdh.getPublicKey().toString('base64url'),
-      vapidPrivateKey: ecdh.getPrivateKey().toString('base64url'),
+      vapidPublicKey: vapid.publicKey,
+      vapidPrivateKey: vapid.privateKey,
       fcmServiceAccountKey: base64,
       fcmApiUrl: google.url
     },

@@ -20,7 +20,7 @@
  * @typedef {Object} Session
  * @property {string} user_id
  * @property {string} deviceId
- * @property {string} accesskey UUID v4
+ * @property {string} accesskey sha256 of the accesskey (a UUID v4), never the key
  * @property {string} refreshTokenHash sha256 of the `rt_` prefixed token
  * @property {Date} createdAt
  * @property {Date} expiresAt accesskey expiry (30d)
@@ -160,7 +160,7 @@ class IAuthDB {
   /**
    * @abstract
    * Resolve a live (not expired, not revoked) accesskey
-   * @param {string} _accesskey
+   * @param {string} _accesskey its sha256
    * @param {Date} _now
    * @returns {Promise<Session|null>}
    */
@@ -187,7 +187,7 @@ class IAuthDB {
   /**
    * @abstract
    * Revoke by accesskey. Idempotent.
-   * @param {string} _accesskey
+   * @param {string} _accesskey its sha256
    * @returns {Promise<void>}
    */
   // eslint-disable-next-line no-unused-vars

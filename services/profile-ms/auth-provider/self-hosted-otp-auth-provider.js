@@ -186,7 +186,7 @@ class SelfHostedOtpAuthProvider extends IAuthProvider {
     await this.#db.upsertSession({
       user_id: userId,
       deviceId,
-      accesskey,
+      accesskey: sha256(accesskey),
       refreshTokenHash: sha256(refreshToken),
       createdAt: now,
       expiresAt,
@@ -212,7 +212,7 @@ class SelfHostedOtpAuthProvider extends IAuthProvider {
       sha256(refreshToken),
       deviceId,
       {
-        accesskey,
+        accesskey: sha256(accesskey),
         refreshTokenHash: sha256(nextToken),
         expiresAt,
         refreshTokenExpiresAt
@@ -235,7 +235,7 @@ class SelfHostedOtpAuthProvider extends IAuthProvider {
     // ponytail: one indexed mongo read per authenticated request. Add a shared
     // (redis) accesskey cache when the read shows up in the latency budget; an
     // in-process cache would keep revoked keys alive on the other replicas.
-    const session = await this.#db.getLiveSessionByAccesskey(accesskey, new Date());
+    const session = await this.#db.getLiveSessionByAccesskey(sha256(accesskey), new Date());
     if (!session) {
       throw new AuthError(401, 'INVALID_ACCESSKEY', 'accesskey is not valid');
     }
@@ -243,7 +243,7 @@ class SelfHostedOtpAuthProvider extends IAuthProvider {
   }
 
   async revoke(accesskey) {
-    await this.#db.revokeSessionByAccesskey(accesskey);
+    await this.#db.revokeSessionByAccesskey(sha256(accesskey));
   }
 
   async revokeAll(userId, exceptDeviceId) {

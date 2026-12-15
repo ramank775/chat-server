@@ -80,6 +80,11 @@ const SCHEMA = `
     PRIMARY KEY (user_id, device_id)
   );
   CREATE INDEX IF NOT EXISTS sessions_accesskey ON sessions (accesskey);
+  -- decision 328: accesskey holds the key's sha256, so a copy of the database
+  -- signs nobody in. A row from before holds the key itself, a UUID: hashed
+  -- here, its phone stays signed in.
+  UPDATE sessions SET accesskey = encode(sha256(convert_to(accesskey, 'UTF8')), 'hex')
+    WHERE length(accesskey) = 36;
   ALTER TABLE sessions ADD COLUMN IF NOT EXISTS attestation jsonb;
   CREATE INDEX IF NOT EXISTS sessions_refresh_token_hash ON sessions (refresh_token_hash);
 `;
