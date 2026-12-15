@@ -16,7 +16,9 @@ function addPgOptions(cmd) {
  */
 function initPgPool(context) {
   if (!context.pgPool) {
-    const pool = new Pool({ connectionString: context.options.pgUrl });
+    // two stay open: by default all close after 10 s idle, and the first request
+    // after a quiet spell waits for a new one (about 10 ms)
+    const pool = new Pool({ connectionString: context.options.pgUrl, min: 2 });
     // an idle client losing its server emits here; unhandled, it kills the process
     pool.on('error', (error) => context.log?.error(`postgres pool: ${error.message}`));
     // every store sharing the pool ends it on dispose, and a second `end`
