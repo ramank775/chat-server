@@ -280,6 +280,8 @@ class Gateway extends HttpServiceBase {
       }
       ws.userId = userId;
       ws.deviceId = deviceId;
+      // decision 322: `vartalap status` counts the app builds connected
+      ws.appBuild = request.headers['x-app-build'];
       ws.remoteIp = (request.headers['x-forwarded-for'] || '').split(',')[0].trim()
         || request.socket.remoteAddress;
       this.onConnect(ws);
