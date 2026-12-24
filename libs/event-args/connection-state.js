@@ -40,7 +40,8 @@ class ConnectionStateEvent extends IEventArg {
     const incomming = messageDefination.decode(payload)
     const json = messageDefination.toObject(incomming, {
       longs: Long,
-      enums: String
+      enums: String,
+      defaults: true
     })
     const message = new ConnectionStateEvent();
     message._user = json.user;

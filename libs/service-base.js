@@ -19,7 +19,14 @@ async function initDefaultResources(options) {
 
 
 function initDefaultOptions() {
-  let cmd = new commander.Command('my name').allowUnknownOption();
+  // the monolith gives every service the whole argv, so each one sees flags
+  // that belong to the others
+  let cmd = new commander.Command('my name').allowUnknownOption().allowExcessArguments();
+  // option groups overlap (two stores both bring the mongo flags), and
+  // commander throws on a repeat: skip one that is written the same
+  const { addOption } = cmd;
+  cmd.addOption = (option) =>
+    cmd.options.some(({ flags }) => flags === option.flags) ? cmd : addOption.call(cmd, option);
   cmd
     .option('--app-name <app-name>', 'application name')
     .option('--log-level <log-level>', 'logging level debug/info/error', 'info')

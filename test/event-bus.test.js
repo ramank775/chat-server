@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { ConnectionStateEvent } = require('../libs/event-args');
 const { MemoryEventBus } = require('../libs/event-store/memory');
 const { initDefaultOptions } = require('../libs/service-base');
 const {
@@ -105,5 +106,16 @@ describe('the kafka flags', () => {
     const consumer = parseKakfaConsumerOptions(parse());
     assert.equal(consumer.maxBytes, 10485760);
     assert.equal(consumer.maxInFlightRequests, undefined);
+  });
+});
+
+test('a connection event keeps its state over the bus, CONNECTED (0) included', () => {
+  ['connect', 'disconnect'].forEach((change) => {
+    const { user, state, gateway } = ConnectionStateEvent.fromBinary(
+      ConnectionStateEvent[change]('user-1', 'gw-1').toBinary()
+    );
+    assert.deepEqual({ user, state, gateway }, {
+      user: 'user-1', state: `${change.toUpperCase()}ED`, gateway: 'gw-1'
+    });
   });
 });
