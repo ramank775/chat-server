@@ -66,7 +66,7 @@ function initOptions(cmd) {
   return cmd
     .option('--statsd-host', 'StatsD server host, default 127.0.0.1', '127.0.0.1')
     .option('--statsd-port', 'StatsD server port, default 8125', (c) => Number(c), 8125)
-    .option('statsd-protocol', 'StatsD protocol, default UDP', 'udp')
+    .option('--statsd-protocol <protocol>', 'StatsD protocol, default UDP', 'udp')
 }
 
 async function initialize(context, options) {
