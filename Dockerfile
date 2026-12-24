@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:26-alpine
 
 ARG NODE_ENV=production
 ENV NODE_ENV $NODE_ENV
