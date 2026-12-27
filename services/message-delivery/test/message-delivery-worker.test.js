@@ -154,6 +154,38 @@ describe('message-delivery fanout (SYNC_PROTOCOL §10.3)', () => {
     assert.deepStrictEqual(await opIdsFor(harness.queue, BOB), ['op-1']);
   });
 
+  test('how long the double tick took is one log line, no user or chat in it', async () => {
+    const harness = await startWorker();
+    const { worker } = harness;
+    const lines = [];
+    worker.log = { info: (...args) => lines.push(args), error() { } };
+    const now = Date.now();
+    const dm = (opId, senderUserId, peer, ms, cls = FRAME_CLASS.MESSAGE) =>
+      worker.onMessage(envelopeEvent({
+        opId,
+        senderUserId,
+        peer,
+        flags: classFlags(cls),
+        recipients: [senderUserId, peer],
+        serverTimestampMs: now + ms
+      }));
+    await harness.online(ALICE);
+    await harness.online(BOB);
+    await dm('op-1', ALICE, BOB, 0);
+    await dm('op-2', BOB, ALICE, 40, FRAME_CLASS.RECEIPT);
+    await harness.offline(BOB);
+    await dm('op-3', ALICE, BOB, 100);
+    await dm('op-4', BOB, ALICE, 1600, FRAME_CLASS.RECEIPT);
+    worker.reportTickTimes();
+    worker.reportTickTimes(); // nothing since: no line
+
+    assert.deepStrictEqual(lines, [['Tick times', {
+      socket: { count: 1, medianMs: 40, p95Ms: 40 },
+      push: { count: 1, medianMs: 1500, p95Ms: 1500 },
+      late: 0
+    }]]);
+  });
+
   test('a channel with no members other than the sender fans out to nobody', async () => {
     const harness = await startWorker({ members: new Map([['channel-1', [SENDER]]]) });
     await harness.offline(SENDER);
