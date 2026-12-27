@@ -249,12 +249,15 @@ class Gateway extends HttpServiceBase {
 
     this.deliveryManager.eventArg = EnvelopeEvent;
     this.deliveryManager.messageHandler = this.messageHandler.bind(this);
-    // message-delivery queues every frame before it reaches us and owns
-    // `offlineMessageHandler` (the wake for the recipients we could not
-    // reach). Nothing to do here — and when we share one manager with it
-    // (monolith), leave its handler alone.
+    // `offlineMessageHandler` wakes the recipients `messageHandler` hands
+    // back. message-delivery owns it where we share one manager (monolith);
+    // in a process of our own, nobody else hears of them.
     if (!this.deliveryManager.offlineMessageHandler) {
-      this.deliveryManager.offlineMessageHandler = () => { };
+      this.deliveryManager.offlineMessageHandler = async (event) => {
+        if (event.ephemeral) return;
+        await Promise.all(event.recipients.map((subject) =>
+          this.publishEvent(EVENT_TYPE.OFFLINE_EVENT, event, subject)));
+      };
     }
     await this.deliveryManager.startConsumer();
     this.heartbeatTimer = setInterval(() => this.heartbeat(), HEARTBEAT_MS);

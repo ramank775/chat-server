@@ -246,7 +246,7 @@ test('someone who blocked the asker is not asked about (decision 219)', async ()
 });
 
 test('a message to a phone whose app is off screen wakes it at once, socket or not', async () => {
-  await withPresence(async ({ uri, gateway }) => {
+  await withPresence(async ({ uri, gateway, wakes }) => {
     const subject = `${BOB}:${DEVICE_1}`;
     const push = (flags) => gateway.messageHandler(EnvelopeEvent.of({
       opId: mintOpId(ALICE, { counter: 900 }),
@@ -273,6 +273,15 @@ test('a message to a phone whose app is off screen wakes it at once, socket or n
       await bob.next(); // and still pushed: it may be alive
       assert.deepStrictEqual(push(ENVELOPE_FLAG.SILENT), [], 'a receipt wakes nobody');
       await bob.next();
+
+      // what delivery-manager does with a subject `messageHandler` hands back
+      const event = EnvelopeEvent.of({ flags: 0 }, [subject]);
+      await gateway.deliveryManager.offlineMessageHandler(event);
+      assert.deepStrictEqual(
+        wakes().map((wake) => wake.key),
+        [subject],
+        'no message-delivery in this process to wake it: the gateway does'
+      );
     } finally {
       bob.close(); // the harness waits for open sockets
     }
