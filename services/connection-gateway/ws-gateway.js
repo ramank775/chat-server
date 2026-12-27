@@ -61,6 +61,7 @@ const RATE_LIMIT = {                        // §14.1 / §19 decision 4
   ip: { capacity: 100, refillPerSec: 100 }
 };
 const HEARTBEAT_MS = 30 * 1000;             // §5.10
+const ANSWER_MS = 3 * 1000;                 // §12.1, as the app gives us (`pongWithin`)
 
 /** proto/v3-server-event-payload.proto `ServerEventType` PRESENCE (decision 223, track F). */
 const PRESENCE_EVENT = 50;
@@ -94,6 +95,13 @@ function presenceOnline(payload) {
   } catch (e) {
     return null;
   }
+}
+
+/** The phone answered on `ws`: a frame or a pong. */
+function heard(ws) {
+  ws.missedPing = false;
+  clearTimeout(ws.answerTimer);
+  ws.answerTimer = null;
 }
 
 /** AUTH_CONTRACT.md §6.5 — the only application close codes this server may use. */
@@ -198,6 +206,7 @@ class Gateway extends HttpServiceBase {
     /** @type { import('../../libs/delivery-manager').DeliveryManager } */
     this.deliveryManager = context.deliveryManager;
     this.reauthGraceMs = this.options.reauthGraceMs ?? 5000;
+    this.answerMs = ANSWER_MS;
     /**
      * SYNC_PROTOCOL §22: user_id -> the sockets watching that user's
      * presence. A socket watches one user at most (`ws.watching`), and is
@@ -286,7 +295,7 @@ class Gateway extends HttpServiceBase {
         || request.socket.remoteAddress;
       this.onConnect(ws);
       ws.on('pong', () => {
-        ws.missedPing = false;
+        heard(ws);
         // everything pushed before that ping reached the device
         ws.confirmed = ws.pushedAtPing;
       });
@@ -353,13 +362,35 @@ class Gateway extends HttpServiceBase {
    * needs nothing: it pulls past its pointer when it comes back.
    */
   async wakeIfLost(ws, code) {
+    clearTimeout(ws.answerTimer);
     if (code === 1000 || code === 1001) return;
     if ((ws.pushed || 0) <= (ws.confirmed || 0)) return;
+    await this.wake(ws);
+  }
+
+  /**
+   * §12.1 — a message went into this socket. One that died without a close
+   * takes it like any other, so ask the phone to answer and wake it if it
+   * does not, rather than when the heartbeat gives up 30 to 60 s later.
+   */
+  wakeIfSilent(ws) {
+    if (ws.answerTimer) return; // asked already
+    ws.ping();
+    ws.answerTimer = setTimeout(() => {
+      ws.answerTimer = null;
+      ws.confirmed = ws.pushed; // woken for these: not again by `wakeIfLost`
+      this.wake(ws);
+    }, this.answerMs);
+    if (ws.answerTimer.unref) ws.answerTimer.unref();
+  }
+
+  /** Have the device's push service wake it to pull. */
+  async wake(ws) {
     const subject = sessionKey(ws.userId, ws.deviceId);
     try {
       await this.publishEvent(EVENT_TYPE.OFFLINE_EVENT, EnvelopeEvent.of({}, [subject]), subject);
     } catch (e) {
-      this.log.error('Wake on close failed', { err: e, user: ws.userId });
+      this.log.error('Wake failed', { err: e, user: ws.userId });
     }
   }
 
@@ -482,7 +513,7 @@ class Gateway extends HttpServiceBase {
 
   async onMessage(ws, payload, isBinary) {
     // any frame proves the socket alive, as a pong does (§5.10)
-    ws.missedPing = false;
+    heard(ws);
     this.statsClient.increment({
       stat: 'message.received.count',
       tags: { channel: 'websocket', gateway: this.options.gatewayName, user: ws.userId }
@@ -839,6 +870,7 @@ class Gateway extends HttpServiceBase {
     // §5.10 — a pong for a later ping confirms it arrived (`wakeIfLost`);
     // one woken for above needs no second wake
     ws.pushed = (ws.pushed || 0) + 1;
+    if (event && event.wakes) this.wakeIfSilent(ws);
     return true;
   }
 
