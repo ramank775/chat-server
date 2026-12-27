@@ -7,6 +7,7 @@ const {
 const { addHttpOptions, initHttpResource, HttpServiceBase } = require('../../libs/http-service-base');
 const UndeliveredQueue = require('../../libs/delivery-manager/undelivered-queue');
 const { extractInfoFromRequest, schemas } = require('../../helper');
+const { appBuildKey } = require('../../libs/cache');
 const { pendingPage } = require('../../libs/v3-envelope');
 
 const asMain = require.main === module;
@@ -65,6 +66,7 @@ class MessageMs extends HttpServiceBase {
     const user = extractInfoFromRequest(req, 'x-user');
     // the gateway's default for a session that carried no device id
     const device = extractInfoFromRequest(req, 'x-device', 'default');
+    this.noteAppBuild(`${user}:${device}`, req.headers['x-app-build']);
     const { envelopes, more } = await this.undeliveredQueue.pending(user, device, req.query.since);
     this.statsClient.increment({
       stat: 'sync.pending.frame_count',
@@ -74,6 +76,15 @@ class MessageMs extends HttpServiceBase {
     return res.response(pendingPage(envelopes, more))
       .header('content-type', 'application/x-protobuf')
       .code(200);
+  }
+
+  /** notification-ms paces a device's wakes by its app's build. Never fails the pull. */
+  noteAppBuild(subject, header) {
+    const build = Number.parseInt(header, 10);
+    const { memCache } = this.context;
+    if (!build || !memCache) return;
+    memCache.set(appBuildKey(subject), build)
+      .catch((err) => this.log.error('App build not noted', { err }));
   }
 
   async shutdown() {

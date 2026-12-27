@@ -11,6 +11,7 @@ const { addPNSOptions, initializePNS } = require('./pns');
 const { FCM_PREFIX, isAcceptableEndpoint, isValidPushKeys } = require('./pns/webpush-pn-service');
 const { EnvelopeEvent } = require('../../libs/v3-envelope');
 const { extractInfoFromRequest, schemas, errorEnvelope } = require('../../helper');
+const { appBuildKey } = require('../../libs/cache');
 
 const asMain = require.main === module;
 
@@ -18,8 +19,14 @@ const EVENT_TYPE = {
   PUSH_NOTIFICATION: 'push-notification'
 }
 
-/** SYNC_PROTOCOL §12.1: no more than one wake per 5 seconds per recipient. */
-const WAKE_DEBOUNCE_MS = 5000;
+/**
+ * SYNC_PROTOCOL §12.1: at most one wake in this long per recipient. Builds
+ * before 107 spend 9 s on every wake, and Firebase hands an app one at a
+ * time: more of them would only queue up on the phone (decision 365).
+ */
+const WAKE_DEBOUNCE_MS = 1000;
+const OLD_BUILD_WAKE_DEBOUNCE_MS = 5000;
+const QUICK_WAKE_BUILD = 107;
 
 async function prepareEventList(context) {
   const { options } = context;
@@ -93,7 +100,7 @@ class NotificationMS extends HttpServiceBase {
           // ponytail: not awaited, so a push service backing off (retries,
           // Retry-After) never stalls the offline-message consumer. Ceiling:
           // in flight pushes are unbounded under a burst, the debounce caps
-          // them at one per recipient per 5 s.
+          // them at one per recipient per second.
           this.pushNotification(message, key).catch((err) => {
             this.log.error(`Error while sending push notification ${err}`, err);
           });
@@ -191,6 +198,18 @@ class NotificationMS extends HttpServiceBase {
   }
 
   /**
+   * By the build the device last pulled with (message-ms notes it): every wake
+   * makes it pull, so after a restart its first wake is enough to know.
+   * ponytail: needs the cache message-ms has, which the monolith shares.
+   * Without one, or before the first pull, a device counts as an old build.
+   */
+  async wakeDebounceMs(subject) {
+    const { memCache } = this.context;
+    const build = memCache && await memCache.get(appBuildKey(subject)).catch(() => 0);
+    return build >= QUICK_WAKE_BUILD ? WAKE_DEBOUNCE_MS : OLD_BUILD_WAKE_DEBOUNCE_MS;
+  }
+
+  /**
    * Wake the one offline device a queued frame is waiting for. The key is the
    * `user_id:device_id` subject message-delivery queued under, so the wake,
    * the queue and the endpoint share one key (TRIM_4_12_CONTRACT §7).
@@ -203,9 +222,11 @@ class NotificationMS extends HttpServiceBase {
     if (!subject || (message && !message.wakes)) return;
     const [user, device] = subject.split(':');
 
+    // awaited first: from here to `#lastWakeAt.set` nothing may interleave
+    const debounceMs = await this.wakeDebounceMs(subject);
     const now = Date.now();
     const lastWakeAt = this.#lastWakeAt.get(subject);
-    if (lastWakeAt && now - lastWakeAt < WAKE_DEBOUNCE_MS) {
+    if (lastWakeAt && now - lastWakeAt < debounceMs) {
       // The phone may have pulled before this frame was queued (a read
       // receipt wakes it, the reply lands a second later), so the wake is
       // held to the end of the window, not dropped: one for all of them.
@@ -215,7 +236,7 @@ class NotificationMS extends HttpServiceBase {
           this.pushNotification(null, subject).catch((err) => {
             this.log.error(`Error while sending push notification ${err}`, err);
           });
-        }, lastWakeAt + WAKE_DEBOUNCE_MS - now);
+        }, lastWakeAt + debounceMs - now);
         timer.unref();
         this.#trailing.set(subject, timer);
       }
@@ -227,7 +248,7 @@ class NotificationMS extends HttpServiceBase {
     }
     if (this.#lastWakeAt.size > 10000) {
       this.#lastWakeAt.forEach((at, key) => {
-        if (now - at >= WAKE_DEBOUNCE_MS) this.#lastWakeAt.delete(key);
+        if (now - at >= OLD_BUILD_WAKE_DEBOUNCE_MS) this.#lastWakeAt.delete(key);
       });
     }
     this.#lastWakeAt.set(subject, now);

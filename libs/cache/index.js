@@ -26,7 +26,11 @@ async function initMemCache(context) {
   return context;
 }
 
+/** The app build a `user_id:device_id` last pulled with: message-ms -> notification-ms. */
+const appBuildKey = (subject) => `app-build:${subject}`;
+
 module.exports = {
+  appBuildKey,
   addMemCacheOptions,
   initMemCache
 }
