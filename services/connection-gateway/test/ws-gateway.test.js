@@ -486,6 +486,27 @@ test('heartbeat: a socket that misses a ping is terminated, and woken for an unc
   });
 });
 
+test('a message a socket does not answer wakes the phone, without waiting for the heartbeat', async () => {
+  await withGateway(async (harness) => {
+    const { gateway } = harness;
+    gateway.answerMs = 60;
+    const alice = connect(harness.uri, ALICE, 'device-1');
+    const bob = connect(harness.uri, BOB, 'device-1', undefined, { autoPong: false });
+    await Promise.all([alice.opened, bob.opened]);
+    fanout(gateway, [`${ALICE}:device-1`, `${BOB}:device-1`]);
+    fanout(gateway, [`${ALICE}:device-1`, `${BOB}:device-1`]);
+    await new Promise((resolve) => { setTimeout(resolve, 150); });
+    assert.deepStrictEqual(harness.wakes().map((w) => w.key), [`${BOB}:device-1`],
+      'one wake for both, and none for alice, who answered');
+
+    bob.socket.terminate();
+    await bob.closed;
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    assert.strictEqual(harness.wakes().length, 1, 'already woken for those');
+    alice.close();
+  });
+});
+
 test('no wake when the pushes were confirmed by a pong, or the client closed itself', async () => {
   await withGateway(async (harness) => {
     const alice = connect(harness.uri, ALICE, 'device-1');
