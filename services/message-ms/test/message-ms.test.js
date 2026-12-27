@@ -10,6 +10,8 @@ const {
   EnvelopeEvent, decodePendingPage, decodeWsEnvelope, uuidText
 } = require('../../../libs/v3-envelope');
 const { MessageMs } = require('../message-ms');
+const { LocalCache } = require('../../../libs/cache/local-cache');
+const { appBuildKey } = require('../../../libs/cache');
 
 const ALICE = '00000000b';
 const BOB = '00000000c';
@@ -88,6 +90,27 @@ describe('GET /sync/pending (SYNC_PROTOCOL §10.6)', () => {
   const page = (response) => decodePendingPage(response.rawPayload);
   const opIdsOf = (response) => page(response).envelopes
     .map((envelope) => nameOf(uuidText(envelope.opId)));
+
+  test('a pull notes the app\'s build for notification-ms, and no cache or header is no error', async () => {
+    const memCache = new LocalCache();
+    const pullWith = (headers) => service.server.inject({
+      method: 'GET', url: '/pending', headers: { 'x-user': BOB, 'x-device': DEVICE, ...headers }
+    });
+    const noted = () => memCache.get(appBuildKey(`${BOB}:${DEVICE}`));
+    assert.strictEqual((await pullWith({ 'x-app-build': '107' })).statusCode, 200, 'no cache');
+    service.context.memCache = memCache;
+    try {
+      assert.strictEqual((await pullWith({})).statusCode, 200);
+      assert.strictEqual(await noted(), undefined);
+      await pullWith({ 'x-app-build': '106' });
+      await pullWith({ 'x-app-build': '107' });
+      assert.strictEqual(await noted(), 107, 'the one it was updated to');
+      service.context.memCache = { set: async () => { throw new Error('cache down'); } };
+      assert.strictEqual((await pullWith({ 'x-app-build': '107' })).statusCode, 200);
+    } finally {
+      delete service.context.memCache;
+    }
+  });
 
   test('returns a PendingPage of envelopes exactly as a push carries them', async () => {
     await store([ALICE], 'ch-1', 1);
