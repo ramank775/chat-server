@@ -261,6 +261,13 @@ tag show `dev` as the version.
 `docker compose -f docker-compose.prod.yml logs -f app` (or `caddy`, `postgres`).
 Each container keeps at most 5 × 50 MB.
 
+Once an hour the app logs how long the double tick took in 1:1 chats:
+`docker compose -f docker-compose.prod.yml logs app | grep 'Tick times'`. `socket`: the phone's
+connection was open; `push`: a push had to wake it. Each has a count, the median and the time 95%
+stayed under, in milliseconds. `late` counts messages with no receipt within 10 minutes (phone off
+or offline). An estimate, with no user or chat in it: receipts are encrypted, so the server matches
+the oldest unanswered message with the first receipt back.
+
 ## Crash reports
 
 Crash reports come by email to vartalap@one9x.org: after the app closed

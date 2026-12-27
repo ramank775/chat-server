@@ -12,8 +12,11 @@ const UndeliveredQueue = require('../../libs/delivery-manager/undelivered-queue'
 
 const { expiryOf } = UndeliveredQueue;
 const { EnvelopeEvent } = require('../../libs/v3-envelope');
+const { TickTimes } = require('./tick-times');
 
 const asMain = require.main === module;
+
+const TICK_REPORT_MS = 60 * 60 * 1000;
 
 const EVENT_TYPE = {
   NEW_MESSAGE_EVENT: 'new-message',
@@ -110,6 +113,8 @@ class MessageDeliveryWorker extends ServiceBase {
 
     /** @type { import('../../libs/delivery-manager/undelivered-queue').UndeliveredQueue } */
     this.undeliveredQueue = this.context.undeliveredQueue;
+
+    this.tickTimes = new TickTimes();
   }
 
   init() {
@@ -119,6 +124,15 @@ class MessageDeliveryWorker extends ServiceBase {
     // The v3 fanout bus carries stamped envelopes, not v2 `Message`s.
     this.deliveryManager.eventArg = EnvelopeEvent;
     this.deliveryManager.offlineMessageHandler = this.handleOfflineMessage.bind(this);
+
+    this.tickTimer = setInterval(() => this.reportTickTimes(), TICK_REPORT_MS);
+    this.tickTimer.unref();
+  }
+
+  /** One log line an hour: how long the double tick took (`TickTimes`). */
+  reportTickTimes() {
+    const times = this.tickTimes.take();
+    if (times) this.log.info('Tick times', times);
   }
 
   /**
@@ -129,6 +143,7 @@ class MessageDeliveryWorker extends ServiceBase {
    * @param {EnvelopeEvent} event
    */
   async onMessage(event) {
+    this.tickTimes.received(event);
     const members = event.hasRecipients()
       ? event.recipients
       : [...(await this.channelClient.members(event.channelId))];
@@ -168,6 +183,7 @@ class MessageDeliveryWorker extends ServiceBase {
       return;
     }
     event.setRecipients(recipients);
+    this.tickTimes.sent(event);
     await this.deliveryManager.dispatch(event);
   }
 
@@ -180,6 +196,7 @@ class MessageDeliveryWorker extends ServiceBase {
    */
   async handleOfflineMessage(event) {
     if (event.ephemeral) return;
+    this.tickTimes.pushed(event);
     await Promise.all(event.recipients.map(async (subject) => {
       await this.eventStore.emit(this.events[EVENT_TYPE.OFFLINE_EVENT], event, subject);
       this.statsClient.increment({
@@ -190,6 +207,7 @@ class MessageDeliveryWorker extends ServiceBase {
   }
 
   async shutdown() {
+    clearInterval(this.tickTimer);
     await this.eventStore.dispose();
     await this.undeliveredQueue.dispose();
   }

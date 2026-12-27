@@ -118,6 +118,7 @@ function envelopeEvent({
   senderDevice = DEVICE_1,
   ephemeral = false,
   flags = 0,
+  peer = '',
   payload = Buffer.from('chat'),
   recipients = [],
   // now: an envelope stamped long ago has expired (§10.6)
@@ -127,6 +128,7 @@ function envelopeEvent({
     {
       opId: idOf(opId),
       channelId: idOf(channelId),
+      peer,
       payload,
       ephemeral,
       flags,
