@@ -129,7 +129,7 @@ class MessageDeliveryWorker extends ServiceBase {
     this.tickTimer.unref();
   }
 
-  /** One log line an hour: how long the double tick took (`TickTimes`). */
+  /** One log line an hour, and at shutdown: how long the double tick took (`TickTimes`). */
   reportTickTimes() {
     const times = this.tickTimes.take();
     if (times) this.log.info('Tick times', times);
@@ -208,6 +208,7 @@ class MessageDeliveryWorker extends ServiceBase {
 
   async shutdown() {
     clearInterval(this.tickTimer);
+    this.reportTickTimes();
     await this.eventStore.dispose();
     await this.undeliveredQueue.dispose();
   }

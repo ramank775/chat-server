@@ -341,6 +341,21 @@ describe('the app version check (decision 192)', () => {
   });
 });
 
+describe('monolith shutdown', () => {
+  it('lets the phones go while the services still answer', async () => {
+    const monolith = await startMonolith();
+    await monolith.server.listen({ port: 0, host: '127.0.0.1' });
+    const url = `${monolith.uri}/_internal/echo`;
+    let status;
+    monolith.gateway = {
+      closeSockets: async () => { ({ status } = await fetch(url)); }
+    };
+    await monolith.shutdown();
+    assert.equal(status, 200);
+    await assert.rejects(fetch(url), 'and nothing answers after');
+  });
+});
+
 describe('a standalone service', () => {
   it('listens only once its async init has made the server', async () => {
     // profile-ms runs its phone migration before HttpServiceBase.init

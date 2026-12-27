@@ -283,7 +283,7 @@ test('a message to a phone whose app is off screen wakes it at once, socket or n
         'no message-delivery in this process to wake it: the gateway does'
       );
     } finally {
-      bob.close(); // the harness waits for open sockets
+      bob.close();
     }
   });
 });

@@ -62,6 +62,7 @@ const RATE_LIMIT = {                        // §14.1 / §19 decision 4
 };
 const HEARTBEAT_MS = 30 * 1000;             // §5.10
 const ANSWER_MS = 3 * 1000;                 // §12.1, as the app gives us (`pongWithin`)
+const GOODBYE_MS = 1000;                    // for a phone to answer our close, at shutdown
 
 /** proto/v3-server-event-payload.proto `ServerEventType` PRESENCE (decision 223, track F). */
 const PRESENCE_EVENT = 50;
@@ -303,7 +304,7 @@ class Gateway extends HttpServiceBase {
         ws.confirmed = ws.pushedAtPing;
       });
       ws.on('message', (payload, isBinary) => this.onMessage(ws, payload, isBinary));
-      ws.on('close', (code) => this.onDisconnect(ws, code));
+      ws.on('close', (code) => { ws.gone = this.onDisconnect(ws, code); });
     });
   }
 
@@ -911,9 +912,30 @@ class Gateway extends HttpServiceBase {
     return { status: true, sessions: sockets.length };
   }
 
-  async shutdown() {
+  /**
+   * Close every phone's socket (1001, going away: it reconnects) and take no
+   * new one. The http server's own close waits for them, so without this a
+   * shutdown never ended while a phone was connected. One that does not
+   * answer (dead, frozen) is cut.
+   */
+  async closeSockets() {
     clearInterval(this.heartbeatTimer);
-    if (this.context.wss) this.context.wss.close();
+    const { wss } = this.context;
+    if (!wss) return;
+    const sockets = [...wss.clients];
+    wss.close();
+    await Promise.allSettled(sockets.map(async (ws) => {
+      const closed = new Promise((resolve) => { ws.once('close', resolve); });
+      ws.close(1001, 'server_restart');
+      const timer = setTimeout(() => ws.terminate(), GOODBYE_MS);
+      await closed;
+      clearTimeout(timer);
+      await ws.gone;
+    }));
+  }
+
+  async shutdown() {
+    await this.closeSockets();
     await super.shutdown();
     const { eventStore } = this.context;
     if (eventStore) await eventStore.dispose();
