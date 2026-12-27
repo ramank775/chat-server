@@ -5,6 +5,8 @@ const {
   REASON,
   WS_TYPE,
   FRAME_CLASS,
+  ENVELOPE_FLAG,
+  EnvelopeEvent,
   SERVER_EVENT_MARKER,
   classFlags,
   opIdUserBits,
@@ -12,7 +14,9 @@ const {
   userIdBytes
 } = require('../../../libs/v3-envelope');
 const { serverEventPayload } = require('../../channel-ms/server-event');
-const { mintOpId, opFrame, startGateway, connect } = require('./helper');
+const {
+  mintOpId, opFrame, startGateway, connect, DEVICE_1
+} = require('./helper');
 
 const ALICE = 'a3f2e8c5d';
 const BOB = 'b1c2d3e4f';
@@ -238,5 +242,39 @@ test('someone who blocked the asker is not asked about (decision 219)', async ()
     await new Promise((resolve) => { setTimeout(resolve, 100); });
     assert.deepStrictEqual(calls.filter((c) => c.body.user_id === BOB), []);
     alice.close();
+  });
+});
+
+test('a message to a phone whose app is off screen wakes it at once, socket or not', async () => {
+  await withPresence(async ({ uri, gateway }) => {
+    const subject = `${BOB}:${DEVICE_1}`;
+    const push = (flags) => gateway.messageHandler(EnvelopeEvent.of({
+      opId: mintOpId(ALICE, { counter: 900 }),
+      channelId: '01890b2e-7c00-7000-8000-000000000001',
+      payload: Buffer.from('hi'),
+      senderUserId: ALICE,
+      serverTimestampMs: 1700000000123,
+      flags
+    }, [subject]));
+    const bob = connect(uri, BOB, DEVICE_1);
+    await bob.opened;
+    const here = async (online) => {
+      bob.send(opFrame([presenceOp(BOB, BOB, online)]));
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    };
+
+    try {
+      await here(true);
+      assert.deepStrictEqual(push(0), [], 'on screen: the socket is enough');
+      await bob.next();
+
+      await here(false);
+      assert.deepStrictEqual(push(0), [subject], 'Android cuts or freezes that socket');
+      await bob.next(); // and still pushed: it may be alive
+      assert.deepStrictEqual(push(ENVELOPE_FLAG.SILENT), [], 'a receipt wakes nobody');
+      await bob.next();
+    } finally {
+      bob.close(); // the harness waits for open sockets
+    }
   });
 });

@@ -799,8 +799,8 @@ class Gateway extends HttpServiceBase {
 
   /**
    * Called by delivery-manager with a server-stamped fanout envelope.
-   * Returns the subjects we could not reach so delivery-manager routes them
-   * on (and ultimately to message-delivery's undelivered queue).
+   * Returns the subjects to wake, so delivery-manager routes them on (and
+   * ultimately to message-delivery's `handleOfflineMessage`).
    * Synchronous by contract — delivery-manager does not await this.
    * @param {EnvelopeEvent} event
    */
@@ -811,7 +811,10 @@ class Gateway extends HttpServiceBase {
 
   /**
    * §10.3 step 2 — deliver a WS_PUSH frame to one `user_id:device_id`
-   * subject. False means "offline": that device was not reachable here.
+   * subject. False means "wake it": that device was not reachable here, or
+   * its app said it is off screen, where Android cuts or freezes the socket within
+   * seconds and only the heartbeat would tell, 30 to 60 s later (the slow
+   * double tick). The frame still goes out: the socket may be alive.
    * @param {string} subject
    * @param {Buffer} frame serialized WsEnvelope{type: WS_PUSH}
    */
@@ -825,8 +828,6 @@ class Gateway extends HttpServiceBase {
       });
       return false;
     }
-    // §5.10 — a pong for a later ping confirms it arrived (`wakeIfLost`)
-    ws.pushed = (ws.pushed || 0) + 1;
     if (event) {
       this.statsClient.timing({
         stat: 'message.delivery.latency',
@@ -834,6 +835,10 @@ class Gateway extends HttpServiceBase {
         tags: { gateway: this.options.gatewayName, channel: 'websocket', user }
       });
     }
+    if (event && event.wakes && ws.here === false) return false;
+    // §5.10 — a pong for a later ping confirms it arrived (`wakeIfLost`);
+    // one woken for above needs no second wake
+    ws.pushed = (ws.pushed || 0) + 1;
     return true;
   }
 
