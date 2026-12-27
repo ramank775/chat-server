@@ -507,6 +507,22 @@ test('a message a socket does not answer wakes the phone, without waiting for th
   });
 });
 
+test('shutdown closes the phones\' sockets, and does not wait for one that is frozen', async () => {
+  const harness = await startGateway();
+  const alice = connect(harness.uri, ALICE);
+  const bob = connect(harness.uri, BOB);
+  await Promise.all([alice.opened, bob.opened]);
+  bob.socket._socket.pause(); // reads nothing, so never answers the close
+  const started = Date.now();
+  await harness.stop();
+  const took = Date.now() - started;
+  bob.socket.terminate();
+
+  assert.ok(took >= 900 && took < 3000, `bob is given a second, no more: ${took} ms`);
+  assert.strictEqual((await alice.closed).code, 1001);
+  assert.strictEqual(harness.gateway.sessions.size, 0);
+});
+
 test('no wake when the pushes were confirmed by a pong, or the client closed itself', async () => {
   await withGateway(async (harness) => {
     const alice = connect(harness.uri, ALICE, 'device-1');

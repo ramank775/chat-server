@@ -251,6 +251,9 @@ class Monolith extends HttpServiceBase {
   }
 
   async shutdown() {
+    // first, while every service still answers: a phone that leaves has its
+    // last seen stamped over http
+    if (this.gateway) await this.gateway.closeSockets();
     await super.shutdown();
     // every service shares one database client and one cache: a second close is a
     // no-op, but a failure must not stop the rest from shutting down
