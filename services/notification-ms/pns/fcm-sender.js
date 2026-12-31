@@ -2,7 +2,8 @@ const crypto = require('crypto');
 const axios = require('axios');
 
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
-const TIMEOUT_MS = 5000;
+/** Google answers in a fraction of a second; past this, asking again is quicker. */
+const TIMEOUT_MS = 2000;
 
 /**
  * Decision 209: Play builds get their wake as a native FCM message (HTTP v1

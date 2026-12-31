@@ -24,7 +24,7 @@ const EVENT_TYPE = {
  * before 107 spend 9 s on every wake, and Firebase hands an app one at a
  * time: more of them would only queue up on the phone (decision 365).
  */
-const WAKE_DEBOUNCE_MS = 1000;
+const WAKE_DEBOUNCE_MS = 500;
 const OLD_BUILD_WAKE_DEBOUNCE_MS = 5000;
 const QUICK_WAKE_BUILD = 107;
 

@@ -13,8 +13,9 @@ const WAKE = JSON.stringify({ t: 'wake' });
 const TTL_SECONDS = 86400;
 const SEND_TIMEOUT_MS = 5000;
 const MAX_ENDPOINT_LENGTH = 2048;
-const MAX_ATTEMPTS = 3;
-const RETRY_BASE_MS = 1000;
+/** 0.2, 0.4, 0.8 and 1.6 s apart: a double tick waits for the first of them. */
+const MAX_ATTEMPTS = 5;
+const RETRY_BASE_MS = 200;
 /**
  * ponytail: retries sleep in process, so a Retry-After past this drops the
  * wake instead of honouring it. The next queued message wakes the device
