@@ -5,7 +5,7 @@ const http = require('http');
 const webpush = require('web-push');
 const { Implementation: WebPush } = require('../pns/webpush-pn-service');
 
-/** A stand-in for Google's token endpoint and FCM, recording each request. */
+/** A stand-in for Google's token endpoint and FCM, recording each request; status 0 hangs up. */
 async function stubGoogle(sendStatuses) {
   const seen = { tokens: [], sends: [] };
   let issued = 0;
@@ -21,7 +21,13 @@ async function stubGoogle(sendStatuses) {
         return;
       }
       seen.sends.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(body) });
-      res.statusCode = sendStatuses.shift() ?? 200;
+      const status = sendStatuses.shift() ?? 200;
+      if (!status) {
+        req.socket.destroy();
+        return;
+      }
+      res.statusCode = status;
+      if (status === 503) res.setHeader('retry-after', '0');
       res.end('{}');
     });
   });
@@ -101,6 +107,18 @@ test('the access token is reused, refreshed once on a 401, and a 404 comes back 
   assert.strictEqual(google.seen.tokens.length, 2);
   assert.deepStrictEqual(google.seen.sends.map((s) => s.auth),
     ['Bearer access-1', 'Bearer access-1', 'Bearer access-2', 'Bearer access-2']);
+});
+
+test('a wake Google did not take is sent again: a 5xx, a dropped connection; 3 tries in all', async (t) => {
+  const google = await stubGoogle([503, 0, 200, 503, 503, 503, 200]);
+  t.after(() => google.server.close());
+  const pns = await service(google, serviceAccount(`${google.url}/token`).base64);
+  const topic = { endpoint: 'fcm:device-token-0123456789abcdef0123456789' };
+
+  assert.strictEqual(await pns.push(topic), 200);
+  assert.strictEqual(google.seen.sends.length, 3);
+  assert.strictEqual(await pns.push(topic), 503);
+  assert.strictEqual(google.seen.sends.length, 6);
 });
 
 test('without a key an fcm: registration fails loudly; a bad key stops the start', async (t) => {

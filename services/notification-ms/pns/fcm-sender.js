@@ -73,7 +73,8 @@ class FcmSender {
 
   /**
    * @param {string} token the device's FCM registration token
-   * @returns {Promise<number>} FCM's status; 404 means the token is gone
+   * @returns {Promise<{status: number, retryAfter?: string}>} FCM's answer; 404
+   *   means the token is gone
    */
   async send(token, refresh = false) {
     const authorization = `Bearer ${await this.#token(refresh)}`;
@@ -96,7 +97,7 @@ class FcmSender {
     }
     // an access token revoked or expired early: one fresh try
     if (res.status === 401 && !refresh) return this.send(token, true);
-    return res.status;
+    return { status: res.status, retryAfter: res.headers['retry-after'] };
   }
 }
 

@@ -206,7 +206,7 @@ class WebPushNotificationService extends IPushNotificationService {
       TTL: TTL_SECONDS,
       urgency: 'high'
     });
-    const status = await this.#deliver(request, allowPrivate);
+    const status = await this.#deliver(() => send(request, allowPrivate));
     // origin only: the endpoint path is the device's push capability
     this.#logResult(origin, status);
     return status;
@@ -217,7 +217,7 @@ class WebPushNotificationService extends IPushNotificationService {
     if (!this.#fcm) {
       throw new Error('An FCM token is registered but --fcm-service-account-key is not set');
     }
-    const status = await this.#fcm.send(token);
+    const status = await this.#deliver(() => this.#fcm.send(token));
     this.#logResult('FCM', status);
     return status;
   }
@@ -227,24 +227,27 @@ class WebPushNotificationService extends IPushNotificationService {
     else this.#logger.error(`Push to ${to} answered ${status}`);
   }
 
-  /** 429 / 5xx retry with backoff, honouring Retry-After (AUTH_CONTRACT §5.1). */
-  async #deliver(request, allowPrivate, attempt = 1) {
+  /**
+   * 429 / 5xx retry with backoff, honouring Retry-After (AUTH_CONTRACT §5.1).
+   * @param {() => Promise<{status: number, retryAfter?: string}>} post one attempt
+   */
+  async #deliver(post, attempt = 1) {
     let status;
     let retryAfter;
     try {
-      ({ status, retryAfter } = await send(request, allowPrivate));
+      ({ status, retryAfter } = await post());
     } catch (error) {
       // A reset, a timeout or every address failing is as transient as a 5xx;
       // a non public address is a refusal, never retried.
       if (error.code === 'ENOTPUBLIC' || attempt >= MAX_ATTEMPTS) throw error;
       await sleep(retryDelay(null, attempt));
-      return this.#deliver(request, allowPrivate, attempt + 1);
+      return this.#deliver(post, attempt + 1);
     }
     if ((status !== 429 && status < 500) || attempt >= MAX_ATTEMPTS) return status;
     const delay = retryDelay(retryAfter, attempt);
     if (delay > MAX_RETRY_DELAY_MS) return status;
     await sleep(delay);
-    return this.#deliver(request, allowPrivate, attempt + 1);
+    return this.#deliver(post, attempt + 1);
   }
 }
 
