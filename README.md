@@ -57,6 +57,7 @@ server stores and for how long.
 | `proto` | Protobuf wire schema (envelopes, server events). |
 | `vendors/message-central` | The VerifyNow API client (`@vendor/message-central`). |
 | `vendors/msg91` | The MSG91 OTP Widget API client (`@vendor/msg91`). |
+| `vendors/nats` | The NATS event store (`@vendor/nats`), loaded only with `--event-store=nats`. |
 | `test` | Unit tests; `test/conformance` runs against a live stack. |
 | `deployment` | Docker Compose files, nginx and Caddy config, Helm chart, deployment guide. |
 | `docs/openapi.yaml` | OpenAPI spec of the `/v3.0` REST API. |

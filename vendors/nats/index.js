@@ -1,7 +1,10 @@
-const nats = require('nats');
-const { IEventStore } = require('./iEventStore');
+const nats = require('@nats-io/transport-node');
+const {
+  jetstream, jetstreamManager, AckPolicy, JetStreamApiCodes
+} = require('@nats-io/jetstream');
+const { IEventStore } = require('../../libs/event-store/iEventStore');
 
-/** @typedef {import('./iEventArg').IEventArg} IEventArg */
+/** @typedef {import('../../libs/event-store/iEventArg').IEventArg} IEventArg */
 
 function parseAuthOptions(options) {
   const authOptions = {}
@@ -51,15 +54,9 @@ function parseNatsOptions(options) {
   };
 }
 
-function getConsumerOpts(options) {
-  const opts = nats.consumerOpts();
-  opts.queue(options.natsConsumerGroup);
-  opts.durable(options.natsConsumerGroup);
-  return opts;
-}
-
+/** JetStream as the event bus: one stream per topic, a message's subject is `<topic>.<key>`. */
 class NatsEventStore extends IEventStore {
-  /** @type {import('../logger').Logger} */
+  /** @type {import('../../libs/logger').Logger} */
   #logger;
 
   #options = {};
@@ -67,122 +64,85 @@ class NatsEventStore extends IEventStore {
   /** @type {nats.NatsConnection} */
   #nc;
 
-  /** @type {nats.JetStreamClient} */
-  #jsc;
+  /** @type {import('@nats-io/jetstream').JetStreamClient} */
+  #js;
 
-  /** @type {Map<string,nats.JetStreamPullSubscription>} */
-  #psub = new Map();
-
-  #isDisconnect = false;
+  /** @type {import('@nats-io/jetstream').ConsumerMessages[]} */
+  #consuming = [];
 
   /** @type { string[] } */
-  #subjects
-
-  /** @type {(topic: string) => IEventArg} */
-  #decodeMessageCb;
+  #topics
 
   constructor(context) {
     super();
     this.#options = context.options;
     this.#logger = context.log;
-    this.#subjects = context.listenerEvents;
+    this.#topics = context.listenerEvents;
   }
 
   /**
-   * Get Nats Connection instance
-   * @param {Object} context
-   * @return {Promise<nats.NatsConnection>}
+   * The group's durable consumer on a topic's stream, made on first use. One
+   * that is already there is taken as it is, so a group keeps its place.
    */
-  async #getNatsInstance() {
-    if (!this.#nc) {
-      const options = parseNatsOptions(this.#options);
-      this.#logger.info('connecting nats server');
-      this.#nc = await nats.connect(options)
-    }
-    return this.#nc;
-  }
-
-  async #getJetStreamClient() {
-    if (!this.#jsc) {
-      const nc = await this.#getNatsInstance();
-      this.#jsc = nc.jetstream()
-    }
-    return this.#jsc;
-  }
-
-  async #createNatsConsumer(decodeMessageCb) {
-    nats.createInbox()
-    const js = await this.#getJetStreamClient();
-    this.#decodeMessageCb = decodeMessageCb
+  async #consumer(topic) {
+    const group = this.#options.natsConsumerGroup;
+    const jsm = await jetstreamManager(this.#nc);
+    const stream = await jsm.streams.find(`${topic}.>`);
     try {
-      this.#logger.info('subscribing to consumer.');
-      const promises = this.#subjects.map((subject) => {
-        const opts = getConsumerOpts(this.#options);
-        opts.callback(async (err, msg) => {
-          if (err) {
-            this.#logger.error('Error while processing nats message', err);
-          }
-          if (!msg) {
-            return;
-          }
-          await this.#eachMessage(msg);
-          this.#psub.get(subject).pull();
-        })
-        const subp = js.pullSubscribe(`${subject}.>`, opts);
-        subp.then((sub) => {
-          this.#psub.set(subject, sub);
-        })
-        return subp;
-      })
-      await Promise.all(promises)
-      this.#logger.info('Consumer subscribe sucessfully.');
+      await jsm.consumers.info(stream, group);
     } catch (error) {
-      this.#logger.error(`Error while subscribing consumer. ${error}`);
-      throw error;
+      if (error.code !== JetStreamApiCodes.ConsumerNotFound) throw error;
+      await jsm.consumers.add(stream, {
+        durable_name: group,
+        ack_policy: AckPolicy.Explicit,
+        filter_subject: `${topic}.>`
+      });
     }
-
-    setTimeout(async () => {
-      this.#psub.forEach((sub) => {
-        sub.pull();
-      })
-    }, 500);
-
-    return this.#jsc;
+    return this.#js.consumers.get(stream, group);
   }
 
-  async #eachMessage(msg) {
-    const [topic, key, partition] = msg.subject.split('.', 3);
+  async #consume(topic, decodeMessageCb) {
+    const consumer = await this.#consumer(topic);
+    // one at a time, so a topic's events are handled in order
+    const messages = await consumer.consume({ max_messages: 1 });
+    this.#consuming.push(messages);
+    this.#read(messages, decodeMessageCb).catch((error) => {
+      this.#logger.error(`Stopped consuming ${topic}: ${error}`, { error });
+    });
+  }
+
+  async #read(messages, decodeMessageCb) {
+    // eslint-disable-next-line no-restricted-syntax
+    for await (const msg of messages) await this.#eachMessage(msg, decodeMessageCb);
+  }
+
+  async #eachMessage(msg, decodeMessageCb) {
+    const [topic, key] = msg.subject.split('.', 2);
+    const logInfo = { topic, offset: msg.seq, key };
     try {
-      const Message = this.#decodeMessageCb(topic)
-      const logInfo = {
-        topic,
-        partition,
-        offset: msg.seq,
-        key
-      };
       this.#logger.info(`new data received`, logInfo);
-      const message = Message.fromBinary(msg.data)
-      await this.on(topic, message, key);
+      await this.on(topic, decodeMessageCb(topic).fromBinary(msg.data), key);
       this.#logger.info('message consumed', logInfo);
       msg.ack();
     } catch (e) {
       this.#logger.error(`Error while processing message`, { err: e });
-      // TODO: wait to msg to have retryCount
-      if (msg.redelivered)
-        msg.term();
-      else
-        msg.nak();
+      // one more try, then it is dropped
+      if (msg.redelivered) msg.term();
+      else msg.nak();
     }
   }
 
   /**
    * Initialize Nats event store
-   * @param {import('./iEventStore').InitOptions} options 
+   * @param {import('../../libs/event-store/iEventStore').InitOptions} options
    */
   async init(options) {
-    await this.#getJetStreamClient();
+    this.#logger.info('connecting nats server');
+    this.#nc = await nats.connect(parseNatsOptions(this.#options));
+    this.#js = jetstream(this.#nc);
     if (options.consumer) {
-      await this.#createNatsConsumer(options.decodeMessageCb);
+      await Promise.all(this.#topics.map((topic) => this.#consume(topic, options.decodeMessageCb)));
+      this.#logger.info('Consumer subscribe sucessfully.');
     }
   }
 
@@ -194,19 +154,9 @@ class NatsEventStore extends IEventStore {
    */
   async emit(event, args, key) {
     try {
-      const jc = await this.#getJetStreamClient()
-      const headers = nats.headers()
-      const data = args.toBinary()
-      const response = await jc.publish(`${event}.${key}`, data, {
-        headers,
-      });
-
+      const { stream, seq, duplicate } = await this.#js.publish(`${event}.${key}`, args.toBinary());
       this.#logger.info(`Sucessfully produced message`, {
-        event,
-        stream: response.stream,
-        offset: response.seq,
-        duplicate: response.duplicate,
-        key,
+        event, stream, offset: seq, duplicate, key
       });
     } catch (error) {
       this.#logger.error(`Error while producing message`, { error });
@@ -215,10 +165,9 @@ class NatsEventStore extends IEventStore {
   }
 
   async dispose() {
-    super.dispose();
-    if (this.#psub) {
-      this.#psub.unsubscribe();
-    }
+    await super.dispose();
+    await Promise.all(this.#consuming.map((messages) => messages.close()));
+    if (this.#nc) await this.#nc.drain();
   }
 }
 

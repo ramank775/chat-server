@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { ConnectionStateEvent } = require('../libs/event-args');
+const { initializeEventStore } = require('../libs/event-store');
 const { MemoryEventBus } = require('../libs/event-store/memory');
 const { initDefaultOptions } = require('../libs/service-base');
 const {
@@ -84,6 +85,22 @@ describe('the in-process event bus', () => {
     unsubscribe();
     await bus.publish('topic', 'two', 'key', noError);
     assert.deepEqual(log, ['consumer:topic:one']);
+  });
+});
+
+describe('--event-store', () => {
+  it('loads the store it names, which reads its own flags', async (t) => {
+    const { argv } = process;
+    t.after(() => { process.argv = argv; });
+    process.argv = ['node', 'x', '--port=1', '--kafka-client-id=gw-1', '--nats-server-list=n:4222'];
+    const { options, eventStore } = await initializeEventStore({})({ options: { eventStore: 'kafka' } });
+    assert.equal(eventStore.constructor.name, 'KafkaEventStore');
+    assert.equal(options.kafkaClientId, 'gw-1');
+    assert.equal(options.natsServerList, undefined);
+  });
+
+  it('refuses a name it does not know', async () => {
+    await assert.rejects(initializeEventStore({})({ options: { eventStore: 'x' } }), /x is not a registered/);
   });
 });
 
