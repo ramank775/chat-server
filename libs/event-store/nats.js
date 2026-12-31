@@ -81,15 +81,11 @@ class NatsEventStore extends IEventStore {
   /** @type {(topic: string) => IEventArg} */
   #decodeMessageCb;
 
-  /** @type {import('../stats-client/iStatsClient').IStatsClient} */
-  statsClient;
-
   constructor(context) {
     super();
     this.#options = context.options;
     this.#logger = context.log;
     this.#subjects = context.listenerEvents;
-    this.statsClient = context.statsClient;
   }
 
   /**
@@ -155,17 +151,7 @@ class NatsEventStore extends IEventStore {
   }
 
   async #eachMessage(msg) {
-    const start = new Date();
     const [topic, key, partition] = msg.subject.split('.', 3);
-    this.statsClient.increment({
-      stat: 'event.receive.count',
-      tags: {
-        event: topic,
-        partition,
-        key,
-        broker: 'nats'
-      }
-    })
     try {
       const Message = this.#decodeMessageCb(topic)
       const logInfo = {
@@ -175,19 +161,8 @@ class NatsEventStore extends IEventStore {
         key
       };
       this.#logger.info(`new data received`, logInfo);
-      const sProcess = new Date();
       const message = Message.fromBinary(msg.data)
       await this.on(topic, message, key);
-      this.statsClient.timing({
-        stat: 'event.process.latency',
-        value: sProcess,
-        tags: {
-          event: topic,
-          partition,
-          key,
-          broker: 'nats',
-        }
-      });
       this.#logger.info('message consumed', logInfo);
       msg.ack();
     } catch (e) {
@@ -197,26 +172,6 @@ class NatsEventStore extends IEventStore {
         msg.term();
       else
         msg.nak();
-      this.statsClient.increment({
-        stat: 'event.process.error_count',
-        tags: {
-          event: topic,
-          partition,
-          key,
-          broker: 'nats'
-        }
-      })
-    } finally {
-      this.statsClient.timing({
-        stat: 'event.consume.latency',
-        value: start,
-        tags: {
-          event: topic,
-          partition,
-          key,
-          broker: 'nats'
-        }
-      });
     }
   }
 
@@ -239,29 +194,11 @@ class NatsEventStore extends IEventStore {
    */
   async emit(event, args, key) {
     try {
-      const start = new Date();
       const jc = await this.#getJetStreamClient()
       const headers = nats.headers()
       const data = args.toBinary()
       const response = await jc.publish(`${event}.${key}`, data, {
         headers,
-      });
-      this.statsClient.timing({
-        stat: 'event.emit.latency',
-        value: start,
-        tags: {
-          event,
-          key,
-          broker: 'nats',
-        }
-      });
-      this.statsClient.increment({
-        stat: 'event.emit.count',
-        tags: {
-          event,
-          key,
-          broker: 'nats'
-        }
       });
 
       this.#logger.info(`Sucessfully produced message`, {
@@ -273,14 +210,6 @@ class NatsEventStore extends IEventStore {
       });
     } catch (error) {
       this.#logger.error(`Error while producing message`, { error });
-      this.statsClient.increment({
-        stat: 'event.emit.error_count',
-        tags: {
-          event,
-          key,
-          broker: 'nats'
-        }
-      });
       throw error;
     }
   }

@@ -68,11 +68,6 @@ class MessageMs extends HttpServiceBase {
     const device = extractInfoFromRequest(req, 'x-device', 'default');
     this.noteAppBuild(`${user}:${device}`, req.headers['x-app-build']);
     const { envelopes, more } = await this.undeliveredQueue.pending(user, device, req.query.since);
-    this.statsClient.increment({
-      stat: 'sync.pending.frame_count',
-      value: envelopes.length,
-      tags: { user }
-    });
     return res.response(pendingPage(envelopes, more))
       .header('content-type', 'application/x-protobuf')
       .code(200);

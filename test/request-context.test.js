@@ -20,8 +20,7 @@ async function startService() {
       cacheType: 'redis',
       redisEndpoint: process.env.REDIS_ENDPOINT || 'localhost:6379'
     },
-    log: { info: noop, error: noop, warn: noop, debug: noop },
-    statsClient: { increment: noop, timing: noop }
+    log: { info: noop, error: noop, warn: noop, debug: noop }
   });
   await initMemCache(context);
   const service = new HttpServiceBase(context);

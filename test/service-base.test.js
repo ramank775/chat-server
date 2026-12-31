@@ -25,8 +25,7 @@ test('a failed request is logged with its code and the refused fields, never the
   const lines = [];
   const context = await initHttpResource({
     options: { port: 0, host: '127.0.0.1' },
-    log: { info: (m) => lines.push(m), error: noop, warn: noop, debug: noop },
-    statsClient: { increment: noop, timing: noop }
+    log: { info: (m) => lines.push(m), error: noop, warn: noop, debug: noop }
   });
   const service = new HttpServiceBase(context);
   await service.init();

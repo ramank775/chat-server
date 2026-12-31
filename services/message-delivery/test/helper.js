@@ -152,7 +152,6 @@ async function startWorker({ members = new Map() } = {}) {
   const context = {
     options: { messageMaxRetries: 3 },
     log: { info() { }, error() { } },
-    statsClient: { increment() { }, decrement() { }, gauge() { }, timing() { } },
     events: { 'new-message': 'new-message', 'offline-event': OFFLINE_TOPIC },
     eventStore: {
       emit: async (topic, args, key) => { emitted.push({ topic, args, key }); },

@@ -38,13 +38,8 @@ describe('GET /sync/pending (SYNC_PROTOCOL §10.6)', () => {
       port: 0,
       host: '127.0.0.1',
       logLevel: 'error',
-      statsClient: 'statsd',
       appName: 'message-ms-test'
     });
-    const noop = () => { };
-    context.statsClient = {
-      increment: noop, decrement: noop, gauge: noop, timing: noop
-    };
     context = await initHttpResource(context);
     queue = await emptyQueue('message-ms-test');
     context.undeliveredQueue = queue;

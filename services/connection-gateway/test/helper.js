@@ -94,7 +94,6 @@ async function startGateway(overrides = {}) {
     port: 0,
     host: '127.0.0.1',
     logLevel: 'error',
-    statsClient: 'statsd',
     gatewayName: 'test-gateway',
     newMessageTopic: 'new-message',
     userConnectionStateTopic: 'connection-state',
@@ -103,8 +102,6 @@ async function startGateway(overrides = {}) {
     ...overrides
   };
   let context = await initDefaultResources(options);
-  const noop = () => { };
-  context.statsClient = { increment: noop, decrement: noop, gauge: noop, timing: noop };
   context.events = {
     'new-message': options.newMessageTopic,
     'connection-state': options.userConnectionStateTopic,

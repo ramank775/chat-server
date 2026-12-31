@@ -32,7 +32,6 @@ const MESSAGE = frame();
 // the only three collaborators notification-ms has.
 function noop() { }
 const log = { info: noop, error: noop, debug: noop };
-const statsClient = { increment: noop, timing: noop };
 
 function stubDb() {
   return {
@@ -66,7 +65,6 @@ async function buildService(db, pns = stubPns()) {
   const context = {
     options,
     log,
-    statsClient,
     notificationDB: db,
     pns,
     eventStore: {},

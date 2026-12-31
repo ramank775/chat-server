@@ -122,8 +122,7 @@ async function serviceHarness(t) {
   const noop = () => {};
   const service = new ProfileMs({
     options: parseOptions(['node', 'test']), authDB: db,
-    log: { info: noop, warn: noop, error: noop, debug: noop },
-    statsClient: { increment: noop, timing: noop }, memCache: new LocalCache(),
+    log: { info: noop, warn: noop, error: noop, debug: noop }, memCache: new LocalCache(),
     profileDB: {
       migratePhones: async () => {},
       getByUserId: async (id) => users.get(id) || null,

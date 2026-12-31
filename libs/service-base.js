@@ -1,6 +1,5 @@
 const commander = require('commander');
 const logger = require('./logger');
-const statsClient = require('./stats-client');
 
 async function initLogger(context) {
   context.log = logger.init(context.options);
@@ -12,7 +11,6 @@ async function initDefaultResources(options) {
     options: options || {},
   };
   ctx = await initLogger(ctx);
-  ctx = await statsClient.initializeStatsClient(ctx);
   return ctx;
 }
 
@@ -21,7 +19,7 @@ async function initDefaultResources(options) {
 function initDefaultOptions() {
   // the monolith gives every service the whole argv, so each one sees flags
   // that belong to the others
-  let cmd = new commander.Command('my name').allowUnknownOption().allowExcessArguments();
+  const cmd = new commander.Command('my name').allowUnknownOption().allowExcessArguments();
   // option groups overlap (two stores both bring the mongo flags), and
   // commander throws on a repeat: skip one that is written the same
   const { addOption } = cmd;
@@ -35,7 +33,6 @@ function initDefaultOptions() {
     cmd.help();
     process.exit(0);
   });
-  cmd = statsClient.addStatsClientOptions(cmd);
   return cmd;
 }
 
@@ -54,7 +51,6 @@ class ServiceBase {
     this.context = context;
     this.options = context.options;
     this.log = context.log;
-    this.statsClient = context.statsClient;
   }
 
   // eslint-disable-next-line class-methods-use-this

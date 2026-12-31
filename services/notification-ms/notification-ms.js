@@ -240,10 +240,6 @@ class NotificationMS extends HttpServiceBase {
         timer.unref();
         this.#trailing.set(subject, timer);
       }
-      this.statsClient.increment({
-        stat: 'notificaton.delivery.debounced_count',
-        tags: { user }
-      });
       return;
     }
     if (this.#lastWakeAt.size > 10000) {
@@ -265,20 +261,7 @@ class NotificationMS extends HttpServiceBase {
         if (status === 404 || status === 410) {
           await this.notifDB.removeTopic(user, { deviceId: device, endpoint: topic.endpoint });
         }
-        const delivered = status >= 200 && status < 300;
-        this.statsClient.increment({
-          stat: delivered ? 'notificaton.delivery.count' : 'notificaton.delivery.error_count',
-          tags: {
-            user,
-          }
-        });
       }).catch((err) => {
-        this.statsClient.increment({
-          stat: 'notificaton.delivery.error_count',
-          tags: {
-            user,
-          }
-        });
         this.log.error(`Error while sending push notification ${err}`, err);
       })));
   }
