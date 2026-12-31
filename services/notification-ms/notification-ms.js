@@ -100,7 +100,7 @@ class NotificationMS extends HttpServiceBase {
           // ponytail: not awaited, so a push service backing off (retries,
           // Retry-After) never stalls the offline-message consumer. Ceiling:
           // in flight pushes are unbounded under a burst, the debounce caps
-          // them at one per recipient per second.
+          // them at two per recipient per second.
           this.pushNotification(message, key).catch((err) => {
             this.log.error(`Error while sending push notification ${err}`, err);
           });
