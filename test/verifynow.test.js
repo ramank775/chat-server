@@ -5,9 +5,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Implementation: OtpProvider } = require('../services/profile-ms/auth-provider/self-hosted-otp-auth-provider');
+const { Implementation: VerifyNowSender } = require('../services/profile-ms/auth-provider/sms-sender/verifynow-sms-sender');
 const {
-  Implementation: VerifyNowSender, isPlaceholder, parsePlaceholderFile
-} = require('../services/profile-ms/auth-provider/sms-sender/verifynow-sms-sender');
+  isPlaceholder, parsePlaceholderFile
+} = require('../services/profile-ms/auth-provider/sms-sender/gateway-code-sms-sender');
 
 /** A stand-in VerifyNow: tokens, sends and checks, as its API page shows them. */
 async function fakeVerifyNow() {

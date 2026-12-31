@@ -1,0 +1,11 @@
+{
+  "name": "@vendor/msg91",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MSG91 OTP Widget server API client",
+  "main": "index.js",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

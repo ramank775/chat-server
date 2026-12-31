@@ -115,6 +115,35 @@ apply. Resend texts a new code after 60 seconds.
 4. `docker compose -f docker-compose.prod.yml up -d`, then sign in with
    your own number and check the text arrives.
 
+## OTP by MSG91
+
+`SMS_SENDER=msg91` has [MSG91](https://msg91.com)'s OTP Widget text the
+codes. Only this server calls it: the app shows nothing of MSG91's. With the
+widget's default template it needs no DLT registration of ours, but the text
+is MSG91's and does not name Vartalap (their support, 2026-12-31):
+
+> Hi , 123456 is your secure code to login
+>
+> Team CC panel
+
+MSG91 describes that template as one to use until your own is approved on
+DLT; then pick yours on the widget, and nothing changes here. MSG91 makes and
+checks each code; everything else is as with VerifyNow. Resend texts a new
+code after 30 seconds.
+
+1. Sign up at msg91.com, finish the KYC and create an OTP Widget with the
+   default SMS template.
+2. On the widget: SMS as the only channel, OTP length 6 (the app asks for 6
+   digits), captcha off and invisible OTP off (the server API supports
+   neither), India as the only country, and a Monthly Cap. Once the cap is
+   used up nobody can sign in until you raise it.
+3. In `.env`: `SMS_SENDER=msg91`, `MSG91_AUTH_KEY` and `MSG91_WIDGET_ID`.
+   `MSG91_COUNTRIES` works like `VERIFYNOW_COUNTRIES` above (default `91`).
+4. `docker compose -f docker-compose.prod.yml up -d`, then sign in with your
+   own number: the text arrives with 6 digits, a wrong code is refused, and
+   Resend's new code works. `msg91 send failed: …` in the log gives MSG91's
+   reason, e.g. `Invalid Captcha Token.` when captcha is still on.
+
 ## Upgrading
 
 Set `CHAT_SERVER_TAG` in `.env` to the new release, then:

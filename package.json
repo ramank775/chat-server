@@ -27,6 +27,7 @@
     "@aws-sdk/client-s3": "^3.592.0",
     "@aws-sdk/s3-request-presigner": "^3.592.0",
     "@vendor/message-central": "file:vendors/message-central",
+    "@vendor/msg91": "file:vendors/msg91",
     "axios": "^1.22.0",
     "commander": "^15.1.0",
     "fastify": "^5.12.5",

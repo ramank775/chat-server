@@ -4,12 +4,12 @@
 # built-in rules below apply.
 #
 # Decision 280: numbers whose sign-in codes go to the operator's Telegram chat
-# instead of a paid SMS (VerifyNow sender). One per line, E.164 (+919812345678)
+# instead of a paid SMS (VerifyNow and MSG91 senders). One per line, E.164 (+919812345678)
 # or 10 Indian digits; '#' starts a comment. Read on every send, so an edit
 # applies at once, no restart.
 #
 # Decision 282: a number followed by a 6 digit code always accepts that code and
-# nothing is sent anywhere (no VerifyNow, no Telegram, no SMS limits): for the
+# nothing is sent anywhere (no SMS, no Telegram, no SMS limits): for the
 # app reviewers' sign-in in Play Console › App content › Sign-in details, e.g.
 #   +919876543210 <code>
 # The real code stays out of git: it goes in placeholder-numbers.txt only.

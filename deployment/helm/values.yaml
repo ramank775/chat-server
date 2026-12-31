@@ -22,6 +22,8 @@ imagePullSecrets: []
 #   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID  with sms.sender telegram
 #   VERIFYNOW_CUSTOMER_ID, VERIFYNOW_PASSWORD, VERIFYNOW_EMAIL,
 #   VERIFYNOW_COUNTRIES (default 91)  with sms.sender verifynow
+#   MSG91_AUTH_KEY, MSG91_WIDGET_ID, MSG91_COUNTRIES (default 91)
+#                                     with sms.sender msg91
 #   FCM_SERVICE_ACCOUNT_KEY           optional: push for Play builds
 secretName: vartalap
 
@@ -56,7 +58,7 @@ s3:
   bucket: vartalap
   baseDir: media
 
-# verifynow (launch), telegram (README, Testing without a SIM), sms-gate-app or mock
+# verifynow (launch), msg91, telegram (README, Testing without a SIM), sms-gate-app or mock
 sms:
   sender: verifynow
   gateUrl: https://api.sms-gate.app
