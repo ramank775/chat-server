@@ -1,38 +1,25 @@
-const {
-  S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand
-} = require('@aws-sdk/client-s3')
-const { getSignedUrl } = require('@aws-sdk/s3-request-presigner')
+const { S3Bucket } = require('@vendor/s3');
 const { IMediaStorage } = require('./media-storage');
 
 class S3Storage extends IMediaStorage {
   #options;
 
-  /** @type {S3Client} */
-  #client;
+  /** @type {S3Bucket} signs the links phones use */
+  #bucket;
 
-  /** @type {S3Client} reads this service makes itself; [#client] signs urls */
-  #reader;
-
-  #urlExpireTime
+  /** @type {S3Bucket} for the requests this service makes itself */
+  #internal;
 
   /**
-   * Group Database interface
-   * @param {options:{}} context 
+   * @param {options:{}} context
    */
   constructor(context) {
     super(context);
-    this.#urlExpireTime = context.options.urlExpireTime;
-    this.#options = {
-      baseDir: context.options.baseUploadDir,
-      accessKeyId: context.options.s3AccessKeyId,
-      secretAccessKey: context.options.s3SecretAccessKey,
-      region: context.options.s3Region,
-      expireTime: context.options.urlExpireTime,
-      bucketName:  context.options.s3BucketName,
-      endpoint: context.options.s3Endpoint,
-      internalEndpoint: context.options.s3InternalEndpoint,
-      forcePathStyle: context.options.s3ForcePathStyle
-    };
+    this.#options = context.options;
+  }
+
+  #key({ category, fileId }) {
+    return `${this.#options.baseUploadDir}/${category}/${fileId}`;
   }
 
   /**
@@ -41,99 +28,61 @@ class S3Storage extends IMediaStorage {
    * @returns {Promise<string>}
    */
   async getSignedUrl(payload) {
-    const key = `${this.#options.baseDir}/${payload.category}/${payload.fileId}`
-    // No Expires here, it is the S3 object expiry header (a Date) and the aws
-    // sdk v3 rejects a number; the url lifetime is expiresIn below.
-    const params = {
-      Bucket: this.#options.bucketName,
-      Key: key
-    };
-    let command
+    const expiresIn = this.#options.urlExpireTime;
+    if (payload.operation !== 'upload') {
+      return this.#bucket.signUrl('GET', this.#key(payload), { expiresIn });
+    }
     // Sign content-type and content-length so an upload url cannot be replayed
     // with another payload type or a larger body than the one we authorized.
-    const signableHeaders = new Set();
-    if (payload.operation === 'upload') {
-      params.ContentType = payload.contentType;
-      signableHeaders.add('content-type');
-      if (payload.contentLength) {
-        params.ContentLength = Number(payload.contentLength);
-        signableHeaders.add('content-length');
-      }
-      // Decision 190: the store itself rejects a body whose MD5 differs
-      // (S3, R2 and MinIO all check a signed Content-MD5 on PutObject).
-      if (payload.contentMd5) {
-        params.ContentMD5 = payload.contentMd5;
-        signableHeaders.add('content-md5');
-      }
-      command = new PutObjectCommand(params);
-    } else {
-      command = new GetObjectCommand(params);
-    }
-
-    const url = await getSignedUrl(this.#client, command, {
-      expiresIn: this.#urlExpireTime,
-      signableHeaders,
-    });
-    return url;
+    const headers = { 'content-type': payload.contentType };
+    if (payload.contentLength) headers['content-length'] = Number(payload.contentLength);
+    // Decision 190: the store itself rejects a body whose MD5 differs
+    // (S3, R2 and MinIO all check a signed Content-MD5 on PutObject).
+    if (payload.contentMd5) headers['content-md5'] = payload.contentMd5;
+    return this.#bucket.signUrl('PUT', this.#key(payload), { expiresIn, headers });
   }
 
   /**
-   * Whether the object was stored: a HEAD, no body read.
+   * Whether the object was stored.
    * @param {{fileId: string; category: string}} payload
    * @returns {Promise<boolean>}
    */
   async exists(payload) {
-    try {
-      await this.#reader.send(new HeadObjectCommand({
-        Bucket: this.#options.bucketName,
-        Key: `${this.#options.baseDir}/${payload.category}/${payload.fileId}`
-      }));
-      return true;
-    } catch (error) {
-      if (error.name === 'NotFound' || error.$metadata?.httpStatusCode === 404) return false;
-      throw error;
-    }
+    return this.#internal.exists(this.#key(payload));
   }
 
   /**
-   * Delete the object. S3 answers a missing key with success too.
+   * Delete the object.
    * @param {{fileId: string; category: string}} payload
    */
   async delete(payload) {
-    await this.#reader.send(new DeleteObjectCommand({
-      Bucket: this.#options.bucketName,
-      Key: `${this.#options.baseDir}/${payload.category}/${payload.fileId}`
-    }));
+    await this.#internal.delete(this.#key(payload));
   }
 
   /**
    * Initialize the file storage instance
    */
   async init() {
-    const client = (endpoint) => new S3Client({
-      credentials: {
-        accessKeyId: this.#options.accessKeyId,
-        secretAccessKey: this.#options.secretAccessKey,
-      },
-      signatureVersion: 'v4',
-      region: this.#options.region,
-      endpoint: endpoint || undefined,
-      forcePathStyle: !!this.#options.forcePathStyle,
-      // SDK >= 3.729 otherwise signs a CRC32 of the empty body into every
-      // upload url; S3, R2 and B2 then reject the real bytes (minio ignores it).
-      requestChecksumCalculation: 'WHEN_REQUIRED',
-      responseChecksumValidation: 'WHEN_REQUIRED',
+    const {
+      s3AccessKeyId, s3SecretAccessKey, s3Region, s3BucketName,
+      s3Endpoint, s3InternalEndpoint, s3ForcePathStyle
+    } = this.#options;
+    const bucket = (endpoint) => new S3Bucket({
+      accessKeyId: s3AccessKeyId,
+      secretAccessKey: s3SecretAccessKey,
+      region: s3Region,
+      bucket: s3BucketName,
+      endpoint,
+      forcePathStyle: !!s3ForcePathStyle
     });
-    this.#client = client(this.#options.endpoint);
-    this.#reader = this.#options.internalEndpoint
-      ? client(this.#options.internalEndpoint) : this.#client;
+    this.#bucket = bucket(s3Endpoint);
+    this.#internal = s3InternalEndpoint ? bucket(s3InternalEndpoint) : this.#bucket;
   }
 
-  /**
-   * Dispose the database internal resources
-   */
+  /** Nothing to close: each request stands alone. */
   async dispose() {
-    this.#client = null;
+    this.#bucket = null;
+    this.#internal = null;
   }
 }
 

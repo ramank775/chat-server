@@ -1,4 +1,3 @@
-const { UUID } = require('mongodb');
 const { addMongodbOptions, initMongoClient } = require('../mongo-utils');
 const { addPgOptions, initPgPool } = require('../pg-utils');
 const {
@@ -18,6 +17,10 @@ const RECEIPT_TTL_SEC = 7 * 24 * 60 * 60;
 const PAGE = 500;
 
 const COLLECTION = 'timeline';
+
+// loaded on first use: a server on Postgres never loads the Mongo driver
+// eslint-disable-next-line global-require
+const uuid = (text) => new (require('mongodb').UUID)(text);
 
 /** A 9-hex user_id as the number the timeline keeps. */
 function userNumber(userId) {
@@ -105,14 +108,14 @@ class UndeliveredQueue {
    */
   async append({ opId, ts, expiresAt, recipients, sender, senderDevice, envelope }) {
     await this.#envelopes.updateOne(
-      { opId: new UUID(opId) },
+      { opId: uuid(opId) },
       {
         $setOnInsert: {
           ts,
           expiresAt,
           recipients: recipients.map(userNumber),
           sender: sender ? userNumber(sender) : null,
-          senderDevice: senderDevice ? new UUID(senderDevice) : null,
+          senderDevice: senderDevice ? uuid(senderDevice) : null,
           envelope
         }
       },
@@ -137,7 +140,7 @@ class UndeliveredQueue {
     const user = userNumber(userId);
     const filter = { recipients: user, ts: { $gte: since }, expiresAt: { $gt: new Date() } };
     // a device id that is no UUID never sent anything: nothing to leave out
-    if (isUuid(deviceId)) filter.$nor = [{ sender: user, senderDevice: new UUID(deviceId) }];
+    if (isUuid(deviceId)) filter.$nor = [{ sender: user, senderDevice: uuid(deviceId) }];
     const docs = await this.#envelopes
       .find(filter, { promoteBuffers: true, projection: { envelope: 1 } })
       .sort({ ts: 1, opId: 1 })

@@ -1,5 +1,8 @@
 /* eslint-disable max-classes-per-file -- the registry is the redis-shaped half of the manager */
-const { Redis } = require('ioredis');
+
+// loaded on first use: one gateway in one process needs no Redis
+// eslint-disable-next-line global-require
+const connectRedis = (options) => new (require('ioredis').Redis)(options);
 
 /**
  * TRIM_4_12_CONTRACT §7 — delivery is keyed per `(user_id, device_id)`. The
@@ -53,10 +56,10 @@ class DeliveryManager {
 
   serverId;
 
-  /** @type {Redis} */
+  /** @type {import('ioredis').Redis} */
   _redis;
 
-  /** @type {Redis} */
+  /** @type {import('ioredis').Redis} */
   _subscriber;
 
   /** @type {number} */
@@ -106,7 +109,7 @@ class DeliveryManager {
   constructor(options) {
     this.singleGateway = !!options.singleGateway;
     this._redis = options.redis
-      || (this.singleGateway ? new LocalRegistry() : new Redis(options.redisEndpoint));
+      || (this.singleGateway ? new LocalRegistry() : connectRedis(options.redisEndpoint));
     this.serverId = options.serverId;
     this.maxRetry = options.maxRetry || 3;
     if (options.eventArg) this.eventArg = options.eventArg;
@@ -116,7 +119,7 @@ class DeliveryManager {
     // one process, one gateway: `_send` never leaves this manager, so there is
     // no pubsub to subscribe to and no health key for anyone to read.
     if (this.singleGateway) return;
-    this._subscriber = redis  || new Redis(this._redis.options);
+    this._subscriber = redis  || connectRedis(this._redis.options);
     this._subscriber.on('pmessageBuffer', async (pattern, key, value) => {
       const msg = this.eventArg.fromBinary(value);
       const [, retryStr] = key.toString().split('|');
