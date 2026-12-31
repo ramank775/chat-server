@@ -328,6 +328,24 @@ components:
             signature:
               type: string
               description: Canonical padded base64 of a 64-byte signature, verified by clients
+        quantumPreKey:
+          type: object
+          additionalProperties: false
+          required: [id, publicKey, signature]
+          description: >-
+            AUTH_CONTRACT 17.6. Of a phone that speaks the new encryption; an
+            upload without it removes the one held.
+          properties:
+            id:
+              type: integer
+              minimum: 0
+              maximum: 16777215
+            publicKey:
+              type: string
+              description: Canonical base64 of a 1569-byte Kyber-1024 public key, starting with 0x08
+            signature:
+              type: string
+              description: Canonical padded base64 of a 64-byte signature, verified by clients
         preKeys:
           type: array
           maxItems: 200
@@ -743,6 +761,11 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/UserId'
+        - in: query
+          name: quantum
+          description: Adds quantumPreKey (null when there is none) to each device
+          schema:
+            type: boolean
       responses:
         '200':
           description: '{devices:[{deviceId,generation,identityKey,registrationId,signedPreKey}]}'
@@ -788,6 +811,9 @@ paths:
                 generation:
                   type: string
                   format: uuid
+                quantum:
+                  type: boolean
+                  description: Adds quantumPreKey (null when there is none) to the bundle
       responses:
         '200':
           description: Public device bundle plus preKey (object or null)

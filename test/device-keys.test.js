@@ -15,6 +15,12 @@ const bundle = (count = 8) => ({
   preKeys: Array.from({ length: count }, (_, id) => ({ id, publicKey: publicKey() }))
 });
 
+const quantumPreKey = (id) => ({
+  id,
+  publicKey: Buffer.concat([Buffer.from([8]), crypto.randomBytes(1568)]).toString('base64'),
+  signature: crypto.randomBytes(64).toString('base64')
+});
+
 function memoryKeys() {
   const rows = new Map();
   const key = (userId, deviceId) => `${userId}/${deviceId}`;
@@ -45,6 +51,7 @@ test('public bundle schema rejects private fields, invalid encodings and duplica
     { ...valid, identityKey: Buffer.alloc(33).toString('base64') },
     { ...valid, identityKey: 'not-base64' },
     { ...valid, registrationId: 0 },
+    { ...valid, quantumPreKey: { ...quantumPreKey(1), publicKey: publicKey() } },
     { ...valid, signedPreKey: { ...valid.signedPreKey, signature: 'AA==' } },
     { ...valid, preKeys: [valid.preKeys[0], valid.preKeys[0]] },
     { ...valid, preKeys: Array.from({ length: 201 }, (_, id) => ({ id, publicKey: publicKey() })) }
@@ -116,6 +123,22 @@ test('signed key comparison ignores JSON field order', async () => {
   })).preKeyCount, 1);
 });
 
+test('a quantum key is never rolled back or overwritten, and goes with a build that has none', async () => {
+  const db = memoryKeys();
+  const keys = bundle(1);
+  const [first, second] = [quantumPreKey(1), quantumPreKey(2)];
+  assert.equal(bundleSchema.validate({ ...keys, quantumPreKey: first }).error, undefined);
+  await publishKeys(db, ALICE, 'a', keys);
+  const publish = async (key) =>
+    (await publishKeys(db, ALICE, 'a', { ...keys, quantumPreKey: key })).quantumPreKey;
+  assert.deepEqual(await publish(first), first);
+  await assert.rejects(publish({ ...quantumPreKey(1) }), { code: 'KEY_CONFLICT' });
+  assert.deepEqual(await publish(second), second);
+  assert.deepEqual(await publish(first), second);
+  const { generation } = await publishKeys(db, ALICE, 'a', keys);
+  assert.equal((await claimKeys(db, ALICE, 'a', generation, true)).quantumPreKey, null);
+});
+
 async function serviceHarness(t) {
   const db = memoryKeys();
   const users = new Map([ALICE, BOB].map((id) => [id, { user_id: id, username: `user_${id}` }]));
@@ -162,6 +185,22 @@ test('routes authenticate, bind publishing to the session and disclose only publ
   assert.equal((await inject('POST', `/keys/${ALICE}/claim`, claim, BOB)).json().preKey.id, 0);
   assert.equal((await inject('POST', `/keys/${ALICE}/claim`, claim, BOB)).json().preKey, null);
   assert.equal((await inject('POST', `/keys/${BOB}/claim`, claim, BOB)).statusCode, 404);
+});
+
+test('only a caller that asks is told of a quantum key: older apps refuse unknown fields', async (t) => {
+  const { inject } = await serviceHarness(t);
+  const key = quantumPreKey(1);
+  assert.deepEqual((await inject('PUT', '/keys/me', { ...bundle(2), quantumPreKey: key })).json().quantumPreKey, key);
+  const list = async (query) =>
+    (await inject('GET', `/keys/${ALICE}${query}`, undefined, BOB)).json().devices[0];
+  const claim = async (more) => (await inject('POST', `/keys/${ALICE}/claim`, {
+    deviceId: 'a', generation: (await list('')).generation, ...more
+  }, BOB)).json();
+  assert.equal('quantumPreKey' in await list(''), false);
+  assert.equal('quantumPreKey' in await claim({}), false);
+  assert.deepEqual((await list('?quantum=true')).quantumPreKey, key);
+  assert.deepEqual((await claim({ quantum: true })).quantumPreKey, key);
+  assert.equal('quantumPreKey' in (await inject('PUT', '/keys/me', bundle(1), BOB)).json(), false);
 });
 
 test('account deletion removes every published device; racing registration cleans itself up', async (t) => {
