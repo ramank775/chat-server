@@ -1,5 +1,4 @@
 const winston = require('winston');
-const moment = require('moment');
 const { getRequestId } = require('./request-context');
 
 const LEVEL = Symbol.for('level');
@@ -9,7 +8,6 @@ winston.configure({
   exitOnError: false,
   transports: [
     new winston.transports.Console({
-      timestamp: () => moment().format('YYYY-MM-DD HH:mm:ss.SSS'),
       // enable color only when output supports TTY
       colorize: process.stdout.isTTY,
       handleExceptions: true,

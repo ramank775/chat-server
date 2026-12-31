@@ -12,7 +12,6 @@ const FILE_ID = '665f1b2c3d4e5f6071829304';
 // only talks to a metadata db and a storage backend.
 function noop() { }
 const log = { info: noop, error: noop, debug: noop };
-const statsClient = { increment: noop, timing: noop };
 
 function stubDb(record) {
   return {
@@ -46,7 +45,6 @@ async function buildService(db, storage) {
       maxUploadSize: 1024 * 1024
     },
     log,
-    statsClient,
     db,
     storage
   };

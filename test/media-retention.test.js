@@ -41,7 +41,6 @@ before(async () => {
       albumRetentionDays: 0
     },
     log: { info: noop, error: noop, debug: noop },
-    statsClient: { increment: noop, timing: noop },
     storage: {
       async getSignedUrl(file) {
         return `https://s3.test/${file.fileId}`;

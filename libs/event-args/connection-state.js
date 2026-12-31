@@ -1,4 +1,3 @@
-const Long = require('long');
 const { IEventArg } = require('../event-store');
 const { getProtoDefination } = require('./util');
 
@@ -39,7 +38,6 @@ class ConnectionStateEvent extends IEventArg {
     const messageDefination = getProtoDefination(ConnectionStateEvent.#binary_resource_name);
     const incomming = messageDefination.decode(payload)
     const json = messageDefination.toObject(incomming, {
-      longs: Long,
       enums: String,
       defaults: true
     })

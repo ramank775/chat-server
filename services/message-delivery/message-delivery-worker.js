@@ -197,13 +197,8 @@ class MessageDeliveryWorker extends ServiceBase {
   async handleOfflineMessage(event) {
     if (event.ephemeral) return;
     this.tickTimes.pushed(event);
-    await Promise.all(event.recipients.map(async (subject) => {
-      await this.eventStore.emit(this.events[EVENT_TYPE.OFFLINE_EVENT], event, subject);
-      this.statsClient.increment({
-        stat: 'message.undelivered.count',
-        tags: { user: subject.split(':')[0] }
-      });
-    }));
+    await Promise.all(event.recipients.map((subject) =>
+      this.eventStore.emit(this.events[EVENT_TYPE.OFFLINE_EVENT], event, subject)));
   }
 
   async shutdown() {

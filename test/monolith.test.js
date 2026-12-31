@@ -10,7 +10,6 @@ const { describe, it, before, after } = test;
 // test is the mounting and the auth hook, not any one service.
 function noop() { }
 const log = { info: noop, error: noop, warn: noop, debug: noop };
-const statsClient = { increment: noop, timing: noop, gauge: noop, decrement: noop };
 const options = { port: 0, host: '127.0.0.1', baseRoute: '' };
 
 const SESSION = { user_id: 'a1b2c3d4e', deviceId: 'device-1' };
@@ -44,7 +43,7 @@ class ToyService extends HttpServiceBase {
 async function startMonolith(extraOptions = {}) {
   const internalRoutes = [];
   const mount = (prefix) => ({ mount: { prefix, internal: internalRoutes } });
-  const base = { options: { ...options, ...extraOptions }, log, statsClient };
+  const base = { options: { ...options, ...extraOptions }, log };
 
   const profileLike = new ToyService(
     { ...base, ...mount('/v3.0') },
@@ -156,11 +155,9 @@ describe('monolith mounting', () => {
     assert.equal(channelMiss.json().error.code, 'not_found');
   });
 
-  it('logs and counts a request once, not once per scope', async () => {
+  it('logs a request once, not once per scope', async () => {
     const lines = [];
-    const counted = [];
     log.info = (line) => lines.push(line);
-    statsClient.increment = ({ stat }) => counted.push(stat);
     try {
       await inject({
         method: 'GET',
@@ -169,10 +166,8 @@ describe('monolith mounting', () => {
       });
     } finally {
       log.info = noop;
-      statsClient.increment = noop;
     }
     assert.deepEqual(lines, ['new request : /v3.0/channels/abc']);
-    assert.deepEqual(counted, ['http.request.count']);
   });
 });
 
@@ -359,7 +354,7 @@ describe('monolith shutdown', () => {
 describe('a standalone service', () => {
   it('listens only once its async init has made the server', async () => {
     // profile-ms runs its phone migration before HttpServiceBase.init
-    const service = new HttpServiceBase({ options, log, statsClient });
+    const service = new HttpServiceBase({ options, log });
     const { init } = service;
     service.init = async () => {
       await new Promise((resolve) => { setImmediate(resolve); });

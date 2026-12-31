@@ -170,7 +170,6 @@ class HttpServiceBase extends ServiceBase {
       this.server.decorateRequest('payload', { getter() { return this.body; } });
       this.server.decorateRequest('internal', false);
       this.server.decorateRequest('pre', null);
-      this.server.decorateRequest('startTime', null);
       this.server.decorateRequest('refused', null);
 
       const { minAppBuild = 0, latestAppBuild = 0 } = this.options;
@@ -183,33 +182,15 @@ class HttpServiceBase extends ServiceBase {
         done();
       });
 
-      // Logged and counted once, here at the root: a mounted service inherits
-      // these, and adding them again in its own scope logged every request twice.
+      // Logged once, here at the root: a mounted service inherits this, and
+      // adding it again in its own scope logged every request twice.
       this.server.addHook('onRequest', (req, _reply, done) => {
         // `inject` never reaches the http server above, so it enters the store
         // here: the rest of the lifecycle is driven from this `done()`.
         als.run(als.getStore() || newStore(req), () => {
-          req.startTime = new Date();
-          this.statsClient.increment({
-            stat: 'http.request.count',
-            tags: {
-              url: req.url.split('?')[0],
-            }
-          })
           this.log.info(`new request : ${req.url}`);
           done();
         });
-      });
-
-      this.server.addHook('onResponse', (req, _reply, done) => {
-        this.statsClient.timing({
-          stat: 'http.request.latency',
-          value: req.startTime,
-          tags: {
-            url: req.url.split('?')[0],
-          }
-        })
-        done();
       });
 
       // A request that fails says so, with its error code and, for a refused

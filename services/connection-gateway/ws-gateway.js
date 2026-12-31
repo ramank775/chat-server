@@ -325,11 +325,6 @@ class Gateway extends HttpServiceBase {
     if (!this.userSessions.has(userId)) this.userSessions.set(userId, new Set());
     this.userSessions.get(userId).add(ws);
 
-    this.statsClient.gauge({
-      stat: 'user.connected.count',
-      value: '+1',
-      tags: { service: 'gateway', gateway: this.options.gatewayName, user: userId }
-    });
     await this.deliveryManager.userJoin(userId, deviceId);
     await this.publishEvent(
       EVENT_TYPE.CONNECTION_STATE,
@@ -341,11 +336,6 @@ class Gateway extends HttpServiceBase {
   async onDisconnect(ws, code) {
     const { userId, deviceId } = ws;
     if (!this._unregister(ws)) return;
-    this.statsClient.gauge({
-      stat: 'user.connected.count',
-      value: -1,
-      tags: { service: 'gateway', gateway: this.options.gatewayName, user: userId }
-    });
     // the route is per device; the connection-state event is per user
     await this.deliveryManager.userLeft(userId, deviceId);
     if (ws.here && !this.isOnline(userId)) await this.presenceChanged(userId);
@@ -518,10 +508,6 @@ class Gateway extends HttpServiceBase {
   async onMessage(ws, payload, isBinary) {
     // any frame proves the socket alive, as a pong does (§5.10)
     heard(ws);
-    this.statsClient.increment({
-      stat: 'message.received.count',
-      tags: { channel: 'websocket', gateway: this.options.gatewayName, user: ws.userId }
-    });
 
     if (!isBinary) {
       const text = payload.toString();
@@ -569,10 +555,6 @@ class Gateway extends HttpServiceBase {
       remoteIp: (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
         || req.socket.remoteAddress
     };
-    this.statsClient.increment({
-      stat: 'message.received.count',
-      tags: { channel: 'https', gateway: this.options.gatewayName, user: session.userId }
-    });
     let frame;
     try {
       frame = decodeWsEnvelope(Buffer.from(req.payload.frame, 'base64'));
@@ -854,22 +836,8 @@ class Gateway extends HttpServiceBase {
    * @param {Buffer} frame serialized WsEnvelope{type: WS_PUSH}
    */
   pushToSubject(subject, frame, event) {
-    const user = subject.split(':')[0];
     const ws = this.sessions.get(subject);
-    if (!this.send(ws, frame)) {
-      this.statsClient.increment({
-        stat: 'message.delivery.error_count',
-        tags: { channel: 'websocket', gateway: this.options.gatewayName, user, code: 404 }
-      });
-      return false;
-    }
-    if (event) {
-      this.statsClient.timing({
-        stat: 'message.delivery.latency',
-        value: Date.now() - (event.envelope.serverTimestampMs || Date.now()),
-        tags: { gateway: this.options.gatewayName, channel: 'websocket', user }
-      });
-    }
+    if (!this.send(ws, frame)) return false;
     if (event && event.wakes && ws.here === false) return false;
     // §5.10 — a pong for a later ping confirms it arrived (`wakeIfLost`);
     // one woken for above needs no second wake
