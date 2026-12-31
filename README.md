@@ -12,8 +12,9 @@ MongoDB is supported too.
 ## What it does
 
 - **Sign-in** by phone number and OTP. Production texts the codes through
-  Message Central VerifyNow, for Indian (+91) numbers. For testing, codes can
-  go to a Telegram chat or a mock sender.
+  Message Central VerifyNow, for Indian (+91) numbers; MSG91 is the other
+  gateway it can use. For testing, codes can go to a Telegram chat or a mock
+  sender.
 - **No phone numbers stored.** The server keeps only an HMAC of each number
   keyed with `PHONE_PEPPER`; login, contact lookup and "who can find me"
   lists all match on that.
@@ -55,6 +56,7 @@ server stores and for how long.
 | `libs`, `helper` | Shared code: service base, database (Mongo, Postgres), cache, event store, delivery. |
 | `proto` | Protobuf wire schema (envelopes, server events). |
 | `vendors/message-central` | The VerifyNow API client (`@vendor/message-central`). |
+| `vendors/msg91` | The MSG91 OTP Widget API client (`@vendor/msg91`). |
 | `test` | Unit tests; `test/conformance` runs against a live stack. |
 | `deployment` | Docker Compose files, nginx and Caddy config, Helm chart, deployment guide. |
 | `docs/openapi.yaml` | OpenAPI spec of the `/v3.0` REST API. |
