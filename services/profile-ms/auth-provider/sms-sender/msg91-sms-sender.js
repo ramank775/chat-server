@@ -5,7 +5,8 @@ const { AuthError } = require('../auth-provider');
 
 /**
  * MSG91's OTP Widget called from here only: the app never sees MSG91. Its
- * default template needs no DLT registration of ours and names no brand.
+ * default template needs no DLT registration of ours; its text is signed
+ * "Team CC panel", not Vartalap.
  * Length, channel and expiry are set on the widget (deployment/README.md);
  * its shortest expiry is 15 minutes, so our 10 minute session ends first.
  */
