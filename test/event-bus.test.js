@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { ConnectionStateEvent } = require('../libs/event-args');
-const { initializeEventStore } = require('../libs/event-store');
+const { IEventStore, initializeEventStore } = require('../libs/event-store');
 const { MemoryEventBus } = require('../libs/event-store/memory');
 const { initDefaultOptions } = require('../libs/service-base');
 const {
@@ -97,6 +97,18 @@ describe('--event-store', () => {
     assert.equal(eventStore.constructor.name, 'KafkaEventStore');
     assert.equal(options.kafkaClientId, 'gw-1');
     assert.equal(options.natsServerList, undefined);
+  });
+
+  it('tells a store when a service is listening', async () => {
+    const store = new (class extends IEventStore { })();
+    let listening = false;
+    store.listening.then(() => { listening = true; });
+    await new Promise(setImmediate);
+    assert.equal(listening, false);
+    const handler = async () => { };
+    store.on = handler;
+    await store.listening;
+    assert.equal(store.on, handler);
   });
 
   it('refuses a name it does not know', async () => {

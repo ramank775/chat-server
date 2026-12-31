@@ -103,15 +103,16 @@ class NatsEventStore extends IEventStore {
 
   async #consume(topic, decodeMessageCb) {
     const consumer = await this.#consumer(topic);
-    // one at a time, so a topic's events are handled in order
-    const messages = await consumer.consume({ max_messages: 1 });
-    this.#consuming.push(messages);
-    this.#read(messages, decodeMessageCb).catch((error) => {
+    this.#read(consumer, decodeMessageCb).catch((error) => {
       this.#logger.error(`Stopped consuming ${topic}: ${error}`, { error });
     });
   }
 
-  async #read(messages, decodeMessageCb) {
+  async #read(consumer, decodeMessageCb) {
+    await this.listening;
+    // one at a time, so a topic's events are handled in order
+    const messages = await consumer.consume({ max_messages: 1 });
+    this.#consuming.push(messages);
     // eslint-disable-next-line no-restricted-syntax
     for await (const msg of messages) await this.#eachMessage(msg, decodeMessageCb);
   }
