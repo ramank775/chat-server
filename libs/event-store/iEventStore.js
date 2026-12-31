@@ -6,6 +6,12 @@
  */
 
 class IEventStore {
+  // eslint-disable-next-line class-methods-use-this
+  #on = async () => {
+    throw new Error("Not Implemented Exception")
+  };
+
+  #listening = Promise.withResolvers();
 
   constructor() {
     if (new.target === IEventStore) {
@@ -15,17 +21,25 @@ class IEventStore {
 
 
   /**
-   * @property
-   * Function to listen to new events
-   * @param {string} _event Name of the event
-   * @param {IEventArg} _args Event arguments
-   * @param {string} _key Event Grouping key
+   * The function that gets new events, set by the service once it is ready
+   * @type {(event: string, args: IEventArg, key: string) => Promise<void>}
    */
+  get on() {
+    return this.#on;
+  }
 
-  // eslint-disable-next-line class-methods-use-this
-  on = async (_event, _args, _key) => {
-    throw new Error("Not Implemented Exception")
-  };
+  set on(handler) {
+    this.#on = handler;
+    this.#listening.resolve();
+  }
+
+  /**
+   * Resolves once a service has set `on`. A store that has events waiting at
+   * startup reads none before, or they would fail for want of a handler.
+   */
+  get listening() {
+    return this.#listening.promise;
+  }
 
   /**
    * @abstract

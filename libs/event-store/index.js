@@ -1,14 +1,19 @@
+const { Command } = require('commander');
 const { IEventStore } = require('./iEventStore')
 const { IEventArg } = require('./iEventArg')
-const Kafka = require('./kafka');
-const Nats = require('./nats');
-const Memory = require('./memory');
 
-const EVENT_STORE = [
-  Kafka,
-  Nats,
-  Memory,
-];
+/**
+ * What --event-store can name. Each is loaded only when it is named, so a
+ * server that uses neither NATS nor Kafka never loads their libraries. A new
+ * one is a package under vendors/ that extends IEventStore, and a line here.
+ */
+/* eslint-disable global-require */
+const EVENT_STORE = {
+  memory: () => require('./memory'),
+  nats: () => require('@vendor/nats'),
+  kafka: () => require('./kafka')
+};
+/* eslint-enable global-require */
 
 /**
  * Add command line options for event store
@@ -16,44 +21,27 @@ const EVENT_STORE = [
  * @returns {import('commander').Command}
  */
 function addOptions(cmd) {
-  cmd = cmd.option('--event-store <event-source>', 'Which event store to use (kafka, nats, memory)', 'nats');
-  EVENT_STORE.forEach((store) => {
-    if (store.initOptions) {
-      cmd = store.initOptions(cmd);
-    }
-  });
-  return cmd;
-}
-
-/**
- * @private
- * Get the event store as per the context options
- * @param {{options: {eventStore: string}}} context
- * @returns
- */
-function getEventStoreImpl(context) {
-  const {
-    options: { eventStore }
-  } = context;
-  const store = EVENT_STORE.find((s) => s.code === eventStore);
-  if (!store) {
-    throw new Error(`${eventStore} is not a registered event store`);
-  }
-  return store;
+  return cmd.option('--event-store <event-source>', 'Which event store to use (kafka, nats, memory)', 'nats');
 }
 
 /**
  * Initialize Eventstore
- * @param {import('./iEventStore').InitOptions} options 
- * @returns 
+ * @param {import('./iEventStore').InitOptions} options
  */
 function initialize(options) {
   return async (context) => {
-    const impl = getEventStoreImpl(context)
-    const store = await impl.initialize(context, options)
-    context.eventStore = store;
+    const { eventStore } = context.options;
+    const load = EVENT_STORE[eventStore];
+    if (!load) throw new Error(`${eventStore} is not a registered event store`);
+    const store = load();
+    if (store.initOptions) {
+      // its own flags, unknown to the service until now
+      const cmd = new Command().allowUnknownOption().allowExcessArguments();
+      Object.assign(context.options, store.initOptions(cmd).parse(process.argv).opts());
+    }
+    context.eventStore = await store.initialize(context, options);
     return context;
-  }
+  };
 }
 
 module.exports = {

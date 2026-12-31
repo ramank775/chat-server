@@ -155,6 +155,11 @@ describe('monolith mounting', () => {
     assert.equal(channelMiss.json().error.code, 'not_found');
   });
 
+  it('loads neither the NATS nor the Kafka library', () => {
+    const loaded = Object.keys(require.cache).filter((file) => /node_modules.(@nats-io|kafkajs)/.test(file));
+    assert.deepEqual(loaded, []);
+  });
+
   it('logs a request once, not once per scope', async () => {
     const lines = [];
     log.info = (line) => lines.push(line);
