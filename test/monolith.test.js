@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { execFileSync } = require('node:child_process');
 const { HttpServiceBase, appBuildVerify } = require('../libs/http-service-base');
 const { AuthError } = require('../services/profile-ms/auth-provider');
 const { Monolith } = require('../services/monolith');
@@ -155,9 +156,11 @@ describe('monolith mounting', () => {
     assert.equal(channelMiss.json().error.code, 'not_found');
   });
 
-  it('loads neither the NATS nor the Kafka library', () => {
-    const loaded = Object.keys(require.cache).filter((file) => /node_modules.(@nats-io|kafkajs)/.test(file));
-    assert.deepEqual(loaded, []);
+  it('loads no library of a backend it was not asked for', () => {
+    const script = "require('./services/monolith'); console.log(Object.keys(require.cache).join())";
+    const loaded = execFileSync(process.execPath, ['-e', script], { cwd: `${__dirname}/..`, encoding: 'utf8' });
+    assert.match(loaded, /node_modules.fastify/);
+    assert.doesNotMatch(loaded, /node_modules.(@nats-io|@platformatic|mongodb|ioredis)/);
   });
 
   it('logs a request once, not once per scope', async () => {

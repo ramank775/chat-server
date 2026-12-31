@@ -11,7 +11,7 @@ const { IEventArg } = require('./iEventArg')
 const EVENT_STORE = {
   memory: () => require('./memory'),
   nats: () => require('@vendor/nats'),
-  kafka: () => require('./kafka')
+  kafka: () => require('@vendor/kafka')
 };
 /* eslint-enable global-require */
 

@@ -1,0 +1,11 @@
+{
+  "name": "@vendor/s3",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Signed links to an S3 bucket (AWS, Cloudflare R2, MinIO)",
+  "main": "index.js",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,6 +1,9 @@
-const { ObjectId } = require('mongodb');
 const { IMediaMetadataDB } = require('./media-metadata-db');
 const { addMongodbOptions, initMongoClient } = require('../../../libs/mongo-utils');
+
+// loaded on first use: a server on Postgres never loads the Mongo driver
+// eslint-disable-next-line global-require
+const objectId = (hex) => require('mongodb').ObjectId.createFromHexString(hex);
 
 /** A fileId is the hex of an ObjectId; anything else is simply an unknown file. */
 const FILE_ID = /^[0-9a-fA-F]{24}$/;
@@ -49,7 +52,7 @@ class MongoFileStore extends IMediaMetadataDB {
   async getRecord(fileId) {
     if (!FILE_ID.test(fileId)) return null;
     const file = await this.#collection.findOne({
-      _id: ObjectId.createFromHexString(fileId)
+      _id: objectId(fileId)
     })
     return file
   }
@@ -75,7 +78,7 @@ class MongoFileStore extends IMediaMetadataDB {
 
   async removeRecord(fileId) {
     if (!FILE_ID.test(fileId)) return;
-    await this.#collection.deleteOne({ _id: ObjectId.createFromHexString(fileId) });
+    await this.#collection.deleteOne({ _id: objectId(fileId) });
   }
 
   /**
@@ -84,7 +87,7 @@ class MongoFileStore extends IMediaMetadataDB {
   async updateFileStatus(fileId, status) {
     if (!FILE_ID.test(fileId)) return;
     await this.#collection.updateOne(
-      { _id: ObjectId.createFromHexString(fileId) },
+      { _id: objectId(fileId) },
       { $set: { status: !!status } }
     )
   }

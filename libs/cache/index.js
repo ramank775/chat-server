@@ -1,5 +1,4 @@
 const { LocalCache } = require('./local-cache');
-const { RedisCache } = require('./redis-cache');
 
 function addMemCacheOptions(cmd) {
   cmd = cmd
@@ -15,9 +14,12 @@ async function initMemCache(context) {
     case 'local':
       memCache = new LocalCache();
       break;
-    case 'redis':
+    case 'redis': {
+      // eslint-disable-next-line global-require
+      const { RedisCache } = require('./redis-cache');
       memCache = new RedisCache(context.options)
       break;
+    }
     default:
       memCache = new LocalCache();
       break;

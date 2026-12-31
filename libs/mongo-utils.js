@@ -1,4 +1,3 @@
-const { MongoClient } = require('mongodb');
 const fs = require('fs');
 
 function addMongodbOptions(cmd) {
@@ -34,6 +33,9 @@ function prepareMongoOptions(options) {
  */
 function initMongoClient(context) {
   if (!context.mongoClient) {
+    // here, not at the top: a server on Postgres never loads the Mongo driver
+    // eslint-disable-next-line global-require
+    const { MongoClient } = require('mongodb');
     const { url, options } = prepareMongoOptions(context.options);
     const client = new MongoClient(url, options);
     // every database sharing this client closes it on dispose, and the
