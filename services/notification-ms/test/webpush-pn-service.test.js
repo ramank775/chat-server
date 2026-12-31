@@ -201,7 +201,7 @@ test('without the dev flag a private endpoint is never contacted', async () => {
   }
 });
 
-test('429 / 5xx retry honouring Retry-After, up to 3 attempts', async () => {
+test('429 / 5xx retry honouring Retry-After, up to 5 attempts', async () => {
   const server = await pushServer([[503, { 'retry-after': '0' }], [429, { 'retry-after': '0' }], [202]]);
   try {
     const pns = await service(true);
@@ -215,7 +215,7 @@ test('429 / 5xx retry honouring Retry-After, up to 3 attempts', async () => {
   try {
     const pns = await service(true);
     assert.strictEqual(await pns.push({ endpoint: `${failing.origin}/up/x`, ...device().keys }), 500);
-    assert.strictEqual(failing.requests.length, 3, 'gives up after 3 attempts');
+    assert.strictEqual(failing.requests.length, 5, 'gives up after 5 attempts');
   } finally {
     failing.close();
   }

@@ -109,16 +109,18 @@ test('the access token is reused, refreshed once on a 401, and a 404 comes back 
     ['Bearer access-1', 'Bearer access-1', 'Bearer access-2', 'Bearer access-2']);
 });
 
-test('a wake Google did not take is sent again: a 5xx, a dropped connection; 3 tries in all', async (t) => {
-  const google = await stubGoogle([503, 0, 200, 503, 503, 503, 200]);
+test('a wake Google did not take is sent again: a 5xx, a dropped connection, at once; 5 tries in all', async (t) => {
+  const google = await stubGoogle([503, 0, 200, 503, 503, 503, 503, 503, 200]);
   t.after(() => google.server.close());
   const pns = await service(google, serviceAccount(`${google.url}/token`).base64);
   const topic = { endpoint: 'fcm:device-token-0123456789abcdef0123456789' };
 
+  const from = Date.now();
   assert.strictEqual(await pns.push(topic), 200);
+  assert.ok(Date.now() - from < 1000, 'not a second later');
   assert.strictEqual(google.seen.sends.length, 3);
   assert.strictEqual(await pns.push(topic), 503);
-  assert.strictEqual(google.seen.sends.length, 6);
+  assert.strictEqual(google.seen.sends.length, 8);
 });
 
 test('without a key an fcm: registration fails loudly; a bad key stops the start', async (t) => {

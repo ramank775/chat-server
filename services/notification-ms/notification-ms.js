@@ -24,7 +24,7 @@ const EVENT_TYPE = {
  * before 107 spend 9 s on every wake, and Firebase hands an app one at a
  * time: more of them would only queue up on the phone (decision 365).
  */
-const WAKE_DEBOUNCE_MS = 1000;
+const WAKE_DEBOUNCE_MS = 500;
 const OLD_BUILD_WAKE_DEBOUNCE_MS = 5000;
 const QUICK_WAKE_BUILD = 107;
 
@@ -100,7 +100,7 @@ class NotificationMS extends HttpServiceBase {
           // ponytail: not awaited, so a push service backing off (retries,
           // Retry-After) never stalls the offline-message consumer. Ceiling:
           // in flight pushes are unbounded under a burst, the debounce caps
-          // them at one per recipient per second.
+          // them at two per recipient per second.
           this.pushNotification(message, key).catch((err) => {
             this.log.error(`Error while sending push notification ${err}`, err);
           });

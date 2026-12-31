@@ -123,7 +123,7 @@ test('wake is debounced per (user_id, device_id), held back not dropped', async 
   assert.strictEqual(pns.pushes.length, 3, 'one wake when the window ends, for both held back');
 });
 
-test('a build from 107 on is woken again after 1 s, an older or unknown one after 5', async (t) => {
+test('a build from 107 on is woken again after 0.5 s, an older or unknown one after 5', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const db = stubDb();
   db.topics = [REGISTRATION];
@@ -142,15 +142,15 @@ test('a build from 107 on is woken again after 1 s, an older or unknown one afte
     // both at once: the first must still be the only one through
     await Promise.all([1, 2].map(() => service.pushNotification(MESSAGE, `${user}:device-1`)));
     assert.strictEqual(pns.pushes.length, 1, `${user}: one wake at a time`);
-    for (let second = 1; second <= 6; second += 1) {
-      t.mock.timers.tick(1000);
+    for (let seconds = 0.5; seconds <= 6; seconds += 0.5) {
+      t.mock.timers.tick(500);
       // eslint-disable-next-line no-await-in-loop
       await new Promise(setImmediate);
-      if (pns.pushes.length === 2) return second;
+      if (pns.pushes.length === 2) return seconds;
     }
     return null;
   };
-  assert.strictEqual(await secondWake('a'), 1);
+  assert.strictEqual(await secondWake('a'), 0.5);
   assert.strictEqual(await secondWake('b'), 5, '106 sleeps 9 s on every wake');
   assert.strictEqual(await secondWake('c'), 5, 'not known before its first pull');
   assert.strictEqual(await secondWake('d'), 5, 'a cache that is down holds no wake up');
