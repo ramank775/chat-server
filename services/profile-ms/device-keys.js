@@ -11,21 +11,29 @@ const bytes = (length) => Joi.string().base64().custom((value, helpers) => {
 }).required();
 const publicKey = bytes(33).custom((value, helpers) =>
   (Buffer.from(value, 'base64')[0] === 5 ? value : helpers.error('any.invalid')));
+// A Kyber-1024 key as Signal's library writes it: its type (8), then 1568 bytes.
+const quantumKey = bytes(1569).custom((value, helpers) =>
+  (Buffer.from(value, 'base64')[0] === 8 ? value : helpers.error('any.invalid')));
 const bundleSchema = Joi.object({
   identityKey: publicKey,
   registrationId: Joi.number().integer().min(1).max(16383).required(),
   signedPreKey: Joi.object({ id: keyId, publicKey, signature: bytes(64) }).required(),
+  // of a phone that speaks the new encryption (decision 396)
+  quantumPreKey: Joi.object({ id: keyId, publicKey: quantumKey, signature: bytes(64) }),
   preKeys: Joi.array().items(Joi.object({ id: keyId, publicKey }))
     .unique('id').max(MAX_PREKEYS).required()
 }).required();
 
-function publicBundle(record) {
+// [quantum]: the caller asked for the new encryption's key. An app from before
+// it refuses a bundle with a field it does not know, so it is never sent unasked.
+function publicBundle(record, quantum) {
   return {
     deviceId: record.deviceId,
     generation: record.generation,
     identityKey: record.identityKey,
     registrationId: record.registrationId,
-    signedPreKey: record.signedPreKey
+    signedPreKey: record.signedPreKey,
+    ...(quantum && { quantumPreKey: record.quantumPreKey || null })
   };
 }
 
@@ -53,6 +61,12 @@ async function publishKeys(db, userId, deviceId, bundle) {
           || current.signedPreKey.signature !== bundle.signedPreKey.signature)) {
       throw new AuthError(409, 'KEY_CONFLICT', 'A signed prekey id cannot be reused');
     }
+    const held = sameIdentity && current.quantumPreKey;
+    const quantum = bundle.quantumPreKey;
+    if (held && quantum && held.id === quantum.id
+        && (held.publicKey !== quantum.publicKey || held.signature !== quantum.signature)) {
+      throw new AuthError(409, 'KEY_CONFLICT', 'A quantum prekey id cannot be reused');
+    }
     const lastPreKeyId = sameIdentity ? current.lastPreKeyId : -1;
     const added = bundle.preKeys.filter((key) => key.id > lastPreKeyId);
     const preKeys = [...(sameIdentity ? current.preKeys : []), ...added];
@@ -67,15 +81,18 @@ async function publishKeys(db, userId, deviceId, bundle) {
       registrationId: bundle.registrationId,
       signedPreKey: sameIdentity && current.signedPreKey.id > bundle.signedPreKey.id
         ? current.signedPreKey : bundle.signedPreKey,
+      // An upload without one is a phone back on a build that cannot use it.
+      quantumPreKey: held && quantum && held.id > quantum.id ? held : quantum || null,
       preKeys,
       // A retry of an old upload cannot resurrect a consumed one-time key.
       lastPreKeyId: Math.max(lastPreKeyId, ...added.map((key) => key.id))
     };
-    return { next, result: { ...publicBundle(next), preKeyCount: preKeys.length } };
+    const result = { ...publicBundle(next, Boolean(quantum)), preKeyCount: preKeys.length };
+    return { next, result };
   });
 }
 
-async function claimKeys(db, userId, deviceId, generation) {
+async function claimKeys(db, userId, deviceId, generation, quantum) {
   return changeKeys(db, userId, deviceId, (current) => {
     if (!current || current.generation !== generation) {
       throw new AuthError(404, 'KEYS_NOT_FOUND', 'This device key generation is unavailable');
@@ -83,7 +100,7 @@ async function claimKeys(db, userId, deviceId, generation) {
     const [preKey, ...remaining] = current.preKeys;
     return {
       next: { ...current, preKeys: remaining },
-      result: { ...publicBundle(current), preKey: preKey || null }
+      result: { ...publicBundle(current, quantum), preKey: preKey || null }
     };
   });
 }

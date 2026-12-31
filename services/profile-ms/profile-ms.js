@@ -456,13 +456,20 @@ class ProfileMs extends HttpServiceBase {
     });
     this.addRoute('/keys/{userId}', 'GET', this.guard(this.getKeys), {
       pre: [this.authPre()],
-      validate: { params: Joi.object({ userId: Joi.string().pattern(/^[0-9a-f]{9}$/).required() }) }
+      validate: {
+        params: Joi.object({ userId: Joi.string().pattern(/^[0-9a-f]{9}$/).required() }),
+        query: Joi.object({ quantum: Joi.boolean() })
+      }
     });
     this.addRoute('/keys/{userId}/claim', 'POST', this.guard(this.claimDeviceKeys), {
       pre: [this.authPre()],
       validate: {
         params: Joi.object({ userId: Joi.string().pattern(/^[0-9a-f]{9}$/).required() }),
-        payload: Joi.object({ deviceId: Joi.string().max(256).required(), generation: Joi.string().uuid().required() }).required()
+        payload: Joi.object({
+          deviceId: Joi.string().max(256).required(),
+          generation: Joi.string().uuid().required(),
+          quantum: Joi.boolean()
+        }).required()
       }
     });
 
@@ -912,12 +919,13 @@ class ProfileMs extends HttpServiceBase {
   async getKeys(req) {
     await this.keyLookupBudget(req);
     const records = await this.context.authDB.listDeviceKeys(req.params.userId);
-    return { devices: records.map(publicBundle) };
+    return { devices: records.map((r) => publicBundle(r, req.query.quantum)) };
   }
 
   async claimDeviceKeys(req) {
     await this.keyLookupBudget(req);
-    return claimKeys(this.context.authDB, req.params.userId, req.payload.deviceId, req.payload.generation);
+    const { deviceId, generation, quantum } = req.payload;
+    return claimKeys(this.context.authDB, req.params.userId, deviceId, generation, quantum);
   }
 
   async sessionRevoke(req) {
