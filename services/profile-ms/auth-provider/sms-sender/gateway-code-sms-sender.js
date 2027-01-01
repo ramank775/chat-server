@@ -73,6 +73,8 @@ class GatewayCodeSmsSender extends ISmsSender {
     super();
     const { telegramBotToken, telegramChatId, placeholderNumbersFile } = context.options;
     this.#name = name;
+    const { [`${name}SmsFrom`]: from, [`${name}SmsText`]: text } = context.options;
+    if (from && text) this.codeText = { from, text };
     // calling codes are prefix-free, so at most one matches a number
     this.#countries = countries.split(',').map((c) => c.trim()).filter(Boolean);
     this.#log = context.log;
@@ -186,8 +188,19 @@ function addOptions(cmd) {
   ).env('PLACEHOLDER_NUMBERS_FILE'));
 }
 
+/** A gateway's own text (decision 424): each one's `codeText`. */
+function addCodeTextOptions(cmd, name) {
+  const env = name.toUpperCase();
+  return cmd
+    .addOption(new Option(`--${name}-sms-from <sender>`, 'who its code text is from, as a phone shows it')
+      .env(`${env}_SMS_FROM`))
+    .addOption(new Option(`--${name}-sms-text <text>`, 'what its code text says, with dots for the code')
+      .env(`${env}_SMS_TEXT`));
+}
+
 module.exports = {
   addOptions,
+  addCodeTextOptions,
   isPlaceholder,
   parsePlaceholderFile,
   GatewayCodeSmsSender

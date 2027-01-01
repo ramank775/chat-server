@@ -7,6 +7,13 @@
  */
 class ISmsSender {
   /**
+   * Decision 424: what this gateway's code text looks like, for the app to show
+   * as a message where the code is typed. Unset: the app shows nothing.
+   * @type {{from: string, text: string} | undefined}
+   */
+  codeText;
+
+  /**
    * Send an OTP code
    * @param {{phone: string, code: string}} _args
    * @returns {Promise<void>}

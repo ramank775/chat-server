@@ -49,23 +49,20 @@ describe('auth/otp', () => {
     assert.ok(body.refreshTokenExpiresAt > body.accesskeyExpiresAt);
   });
 
-  test('send and resend say what the code text looks like, when that is set', async () => {
+  test('send and resend say what the code text looks like, when its sender does', async () => {
     const phone = '+919000000004';
     const without = JSON.parse((await send({ phone, deviceId: 'd4' })).payload);
     assert.equal('sms' in without, false);
     const sms = { from: 'CP-ABCDEF-S', text: 'Hello, •••••• is your code. -- Team XYZ' };
-    const other = await startProfileMs('profile_ms_test_otp_sms', {
-      flags: [`--otp-sms-from=${sms.from}`, `--otp-sms-text=${sms.text}`]
-    });
+    const { smsSender } = app.server.context;
+    smsSender.codeText = sms;
     try {
-      const sent = await other.inject({ method: 'POST', url: '/auth/otp/send', payload: { phone, deviceId: 'd4' } });
+      const sent = await send({ phone, deviceId: 'd4' });
       const { sessionId } = JSON.parse(sent.payload);
-      const again = await other.inject({
-        method: 'POST', url: '/auth/otp/resend', payload: { sessionId, phone }
-      });
+      const again = await app.inject({ method: 'POST', url: '/auth/otp/resend', payload: { sessionId, phone } });
       assert.deepEqual([sent, again].map((r) => JSON.parse(r.payload).sms), [sms, sms]);
     } finally {
-      await other.stop();
+      delete smsSender.codeText;
     }
   });
 

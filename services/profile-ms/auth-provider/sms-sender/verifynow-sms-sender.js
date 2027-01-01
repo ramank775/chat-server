@@ -1,6 +1,6 @@
 const { Option } = require('commander');
 const { VerifyNowClient, RESPONSE } = require('@vendor/message-central');
-const { GatewayCodeSmsSender } = require('./gateway-code-sms-sender');
+const { GatewayCodeSmsSender, addCodeTextOptions } = require('./gateway-code-sms-sender');
 const { AuthError } = require('../auth-provider');
 
 /**
@@ -58,7 +58,7 @@ class VerifyNowSmsSender extends GatewayCodeSmsSender {
 }
 
 function addOptions(cmd) {
-  return cmd
+  return addCodeTextOptions(cmd, 'verifynow')
     .option('--verifynow-url <url>', 'VerifyNow API base url', 'https://cpaas.messagecentral.com')
     .addOption(new Option('--verifynow-customer-id <id>', 'Message Central customer id')
       .env('VERIFYNOW_CUSTOMER_ID'))
