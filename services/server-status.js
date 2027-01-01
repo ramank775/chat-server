@@ -1,3 +1,5 @@
+const { GIT_HASH } = require('../libs/git-hash');
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Users and signed-in devices, from the database. */
@@ -54,7 +56,7 @@ async function serverStatus(context, sockets) {
     appBuilds[build] = (appBuilds[build] || 0) + 1;
   }
   return {
-    version: process.env.APP_VERSION || 'dev',
+    version: GIT_HASH,
     uptimeSec: Math.round(process.uptime()),
     node: process.version,
     database: options.profileDb,

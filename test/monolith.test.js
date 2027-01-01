@@ -4,6 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { HttpServiceBase, appBuildVerify } = require('../libs/http-service-base');
 const { AuthError } = require('../services/profile-ms/auth-provider');
 const { Monolith } = require('../services/monolith');
+const { GIT_HASH } = require('../libs/git-hash');
 
 const { describe, it, before, after } = test;
 
@@ -141,6 +142,8 @@ describe('monolith mounting', () => {
 
   it('answers /alive and gives each service its own 404 envelope', async () => {
     assert.equal((await inject({ method: 'GET', url: '/alive' })).statusCode, 200);
+    const health = await inject({ method: 'GET', url: '/health' });
+    assert.deepEqual(health.json(), { status: 'ok', version: GIT_HASH });
 
     const rootMiss = await inject({ method: 'GET', url: '/nope' });
     assert.equal(rootMiss.statusCode, 404);

@@ -484,6 +484,14 @@ tags:
       The account's own profile (AUTH_CONTRACT 4.4, 4.5). Only the
       presence setting is described here.
 paths:
+  /health:
+    get:
+      tags:
+        - v3.0 > Discovery
+      summary: That the server runs, and which commit
+      responses:
+        '200':
+          description: '`{status: "ok", version}`, version = the git commit it was built from. No sign-in, and no check of the database'
   /v3.0/users/me:
     get:
       tags:

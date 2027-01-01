@@ -5,6 +5,7 @@ const Fastify = require('fastify');
 const { ServiceBase } = require('./service-base');
 const { shortuuid, errorEnvelope } = require('../helper');
 const { als, getRequestId } = require('./request-context');
+const { GIT_HASH } = require('./git-hash');
 
 function addHttpOptions(cmd) {
   cmd
@@ -253,6 +254,8 @@ class HttpServiceBase extends ServiceBase {
     this.addRoute('/alive', 'GET', (_req, res) =>
       res.response('OK').header('content-type', 'text/html; charset=utf-8')
     );
+    // which commit runs here; it answers without asking the database
+    this.addRoute('/health', 'GET', () => ({ status: 'ok', version: GIT_HASH }));
   }
 
   addRoute(uri, method, handler, options = {}) {
