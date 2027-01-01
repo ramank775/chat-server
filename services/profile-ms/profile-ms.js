@@ -147,10 +147,11 @@ function parseOptions(argv) {
     '--otp-rate-unattested-hour <count>',
     'OTP sends per hour without a valid attestation, all of them together'
   ).argParser(Number).default(20).env('OTP_RATE_UNATTESTED_HOUR'));
-  cmd.addOption(new Option(
-    '--otp-hint <text>',
-    'What the code text looks like and who it is from, for the app to show while it waits'
-  ).env('OTP_HINT'));
+  // decision 420: the app shows both as a message where the code is typed
+  cmd.addOption(new Option('--otp-sms-from <sender>', 'Who the code text is from, as a phone shows it')
+    .env('OTP_SMS_FROM'));
+  cmd.addOption(new Option('--otp-sms-text <text>', 'What the code text says, without a code that looks real')
+    .env('OTP_SMS_TEXT'));
   cmd.option('--attestation-package <name>', 'Android package an attestation must name', 'com.one9x.vartalap');
   cmd.option(
     '--attestation-jwt-days <days>',
@@ -801,6 +802,12 @@ class ProfileMs extends HttpServiceBase {
     return { kid: key.kid };
   }
 
+  /** The same for every number, an app reviewer's too (decision 234); left out when unset. */
+  otpSms() {
+    const { otpSmsFrom: from, otpSmsText: text } = this.options;
+    return from && text ? { from, text } : undefined;
+  }
+
   async otpSend(req, res) {
     const { phone, deviceId, attestation } = req.payload;
     if (!E164.test(phone)) {
@@ -826,8 +833,7 @@ class ProfileMs extends HttpServiceBase {
       sessionId: challenge.sessionId,
       resendAfterSec: challenge.resendAfterSec,
       expiresInSec: challenge.expiresInSec,
-      // the same for every number, an app reviewer's too; left out when unset
-      hint: this.options.otpHint || undefined
+      sms: this.otpSms()
     };
   }
 
@@ -854,8 +860,7 @@ class ProfileMs extends HttpServiceBase {
       sessionId: challenge.sessionId,
       resendAfterSec: challenge.resendAfterSec,
       expiresInSec: challenge.expiresInSec,
-      // the same for every number, an app reviewer's too; left out when unset
-      hint: this.options.otpHint || undefined
+      sms: this.otpSms()
     };
   }
 
