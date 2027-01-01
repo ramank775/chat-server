@@ -49,6 +49,24 @@ describe('auth/otp', () => {
     assert.ok(body.refreshTokenExpiresAt > body.accesskeyExpiresAt);
   });
 
+  test('send and resend carry OTP_HINT, and no hint without one', async () => {
+    const phone = '+919000000004';
+    const without = JSON.parse((await send({ phone, deviceId: 'd4' })).payload);
+    assert.equal('hint' in without, false);
+    const hint = 'The SMS comes from ABCDEF: "Hello, 123456 is your code"';
+    const other = await startProfileMs('profile_ms_test_otp_hint', { flags: [`--otp-hint=${hint}`] });
+    try {
+      const sent = await other.inject({ method: 'POST', url: '/auth/otp/send', payload: { phone, deviceId: 'd4' } });
+      const { sessionId } = JSON.parse(sent.payload);
+      const again = await other.inject({
+        method: 'POST', url: '/auth/otp/resend', payload: { sessionId, phone }
+      });
+      assert.deepEqual([sent, again].map((r) => JSON.parse(r.payload).hint), [hint, hint]);
+    } finally {
+      await other.stop();
+    }
+  });
+
   test('send and resend answer alike for an existing and a new number (234)', async () => {
     const known = '+919000000002';
     const first = await signup(app, { phone: known });

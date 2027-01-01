@@ -147,6 +147,10 @@ function parseOptions(argv) {
     '--otp-rate-unattested-hour <count>',
     'OTP sends per hour without a valid attestation, all of them together'
   ).argParser(Number).default(20).env('OTP_RATE_UNATTESTED_HOUR'));
+  cmd.addOption(new Option(
+    '--otp-hint <text>',
+    'What the code text looks like and who it is from, for the app to show while it waits'
+  ).env('OTP_HINT'));
   cmd.option('--attestation-package <name>', 'Android package an attestation must name', 'com.one9x.vartalap');
   cmd.option(
     '--attestation-jwt-days <days>',
@@ -821,7 +825,9 @@ class ProfileMs extends HttpServiceBase {
     return {
       sessionId: challenge.sessionId,
       resendAfterSec: challenge.resendAfterSec,
-      expiresInSec: challenge.expiresInSec
+      expiresInSec: challenge.expiresInSec,
+      // the same for every number, an app reviewer's too; left out when unset
+      hint: this.options.otpHint || undefined
     };
   }
 
@@ -847,7 +853,9 @@ class ProfileMs extends HttpServiceBase {
     return {
       sessionId: challenge.sessionId,
       resendAfterSec: challenge.resendAfterSec,
-      expiresInSec: challenge.expiresInSec
+      expiresInSec: challenge.expiresInSec,
+      // the same for every number, an app reviewer's too; left out when unset
+      hint: this.options.otpHint || undefined
     };
   }
 

@@ -139,7 +139,10 @@ code after 30 seconds.
    used up nobody can sign in until you raise it.
 3. In `.env`: `SMS_SENDER=msg91`, `MSG91_AUTH_KEY` and `MSG91_WIDGET_ID`.
    `MSG91_COUNTRIES` works like `VERIFYNOW_COUNTRIES` above (default `91`).
-4. `docker compose -f docker-compose.prod.yml up -d`, then sign in with your
+4. Also `OTP_HINT`: the sender and the words of that text. The app shows it
+   where people type the code, so they know the text is ours. When the text
+   changes, change it here; no app update.
+5. `docker compose -f docker-compose.prod.yml up -d`, then sign in with your
    own number: the text arrives with 6 digits, a wrong code is refused, and
    Resend's new code works. `msg91 send failed: …` in the log gives MSG91's
    reason, e.g. `Invalid Captcha Token.` when captcha is still on.
