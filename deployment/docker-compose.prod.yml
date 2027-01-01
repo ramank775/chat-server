@@ -58,8 +58,8 @@ services:
       MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
       MSG91_WIDGET_ID: ${MSG91_WIDGET_ID:-}
       MSG91_COUNTRIES: ${MSG91_COUNTRIES:-91}
-      OTP_SMS_FROM: ${OTP_SMS_FROM:-}
-      OTP_SMS_TEXT: ${OTP_SMS_TEXT:-}
+      # SMS_SENDER=gateways (README, Several SMS gateways)
+      SMS_GATEWAYS_FILE: /app/config/otp/gateways.json
       # decision 278: sends without a phone's key attestation share one hourly budget
       OTP_ATTESTATION: ${OTP_ATTESTATION:-on}
       OTP_RATE_UNATTESTED_HOUR: ${OTP_RATE_UNATTESTED_HOUR:-20}

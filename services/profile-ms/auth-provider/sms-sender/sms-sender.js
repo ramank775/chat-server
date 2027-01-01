@@ -7,6 +7,17 @@
  */
 class ISmsSender {
   /**
+   * Decision 424: what the code text behind this reference looks like, for the
+   * app to show as a message where the code is typed.
+   * @param {string} _ref from start(), of a sender that owns the code
+   * @returns {{from: string, text: string} | undefined} undefined = it shows nothing
+   */
+  // eslint-disable-next-line no-unused-vars
+  codeText(_ref) {
+    return undefined;
+  }
+
+  /**
    * Send an OTP code
    * @param {{phone: string, code: string}} _args
    * @returns {Promise<void>}

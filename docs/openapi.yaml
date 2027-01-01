@@ -582,7 +582,7 @@ paths:
                   description: E.164
       responses:
         '200':
-          description: '{sessionId, resendAfterSec, expiresInSec, sms?}, the same for an existing and a new number (decision 234). `sms`: {from, text}, what the code text looks like (`OTP_SMS_FROM`, `OTP_SMS_TEXT`)'
+          description: '{sessionId, resendAfterSec, expiresInSec, sms?}, the same for an existing and a new number (decision 234). `sms`: {from, text}, what the text looks like of the gateway that sent it (`sms` in its gateways.json)'
         '404':
           description: SESSION_NOT_FOUND
         '410':

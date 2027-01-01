@@ -139,13 +139,44 @@ code after 30 seconds.
    used up nobody can sign in until you raise it.
 3. In `.env`: `SMS_SENDER=msg91`, `MSG91_AUTH_KEY` and `MSG91_WIDGET_ID`.
    `MSG91_COUNTRIES` works like `VERIFYNOW_COUNTRIES` above (default `91`).
-4. Also `OTP_SMS_FROM` and `OTP_SMS_TEXT`: the sender and the words of that text. The app shows it
-   where people type the code, so they know the text is ours. When the text
-   changes, change it here; no app update.
-5. `docker compose -f docker-compose.prod.yml up -d`, then sign in with your
+4. `docker compose -f docker-compose.prod.yml up -d`, then sign in with your
    own number: the text arrives with 6 digits, a wrong code is refused, and
    Resend's new code works. `msg91 send failed: …` in the log gives MSG91's
    reason, e.g. `Invalid Captcha Token.` when captcha is still on.
+
+## Several SMS gateways
+
+`SMS_SENDER=gateways` takes them from a list, `config/otp/gateways.json`
+(git ignores it). Copy `gateways.example.json` and edit it:
+
+```json
+[
+  {
+    "id": "msg91-india",
+    "gateway": "msg91",
+    "countries": ["91"],
+    "widgetId": "…",
+    "sms": {
+      "from": "CP-ABCDEF-S",
+      "text": "Hello, •••••• is your code. Team XYZ"
+    }
+  }
+]
+```
+
+- `id`: your name for it, and what the log says. `gateway`: `msg91` or `verifynow`.
+- `countries`: the calling codes it texts. Gateways with the same country take
+  turns; one that fails hands over to the next, and Resend goes through another.
+- The same gateway may be in the list many times, with other ids or countries.
+- Its settings: `widgetId` and `authKey` for msg91; `customerId`, `password` and
+  `email` for verifynow. What an entry leaves out comes from `.env`
+  (`MSG91_AUTH_KEY`, …), so keys can stay there.
+- `sms`, if wanted: the sender and the words of its text. The app shows them as
+  a message where people type the code, for a text that does not name Vartalap.
+  Put dots for the code, so nobody types the example.
+
+After an edit: `docker compose -f docker-compose.prod.yml restart app`. A mistake
+in the file stops the start, and the log says which entry.
 
 ## Upgrading
 
