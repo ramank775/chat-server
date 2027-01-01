@@ -49,6 +49,11 @@ class SelfHostedOtpAuthProvider extends IAuthProvider {
     }
   }
 
+  /** Of the gateway that texted this session's code; a code of ours names Vartalap. */
+  #codeText({ gatewayRef }) {
+    return gatewayRef ? this.#sms.codeText(gatewayRef) : undefined;
+  }
+
   async startOtp({ phone, phoneKey, deviceId, userId = null }) {
     const now = new Date();
     const active = await this.#db.getActiveOtpSession(phoneKey, deviceId, now);
@@ -59,7 +64,8 @@ class SelfHostedOtpAuthProvider extends IAuthProvider {
       return {
         sessionId: active.sessionId,
         resendAfterSec: secondsUntil(active.resendAfter, now),
-        expiresInSec: secondsUntil(active.expiresAt, now)
+        expiresInSec: secondsUntil(active.expiresAt, now),
+        sms: this.#codeText(active)
       };
     }
     const sessionId = uuidv4();
@@ -94,7 +100,8 @@ class SelfHostedOtpAuthProvider extends IAuthProvider {
     return {
       sessionId,
       resendAfterSec: this.#resendAfterSec,
-      expiresInSec: OTP_EXPIRES_IN_SEC
+      expiresInSec: OTP_EXPIRES_IN_SEC,
+      sms: this.#codeText(secret)
     };
   }
 
@@ -113,19 +120,21 @@ class SelfHostedOtpAuthProvider extends IAuthProvider {
       return {
         sessionId,
         resendAfterSec: secondsUntil(session.resendAfter, now),
-        expiresInSec: secondsUntil(session.expiresAt, now)
+        expiresInSec: secondsUntil(session.expiresAt, now),
+        sms: this.#codeText(session)
       };
     }
     const update = { resendAfter: new Date(now.getTime() + this.#resendAfterSec * 1000) };
     if (this.#sms.ownsCode) {
       await beforeSend();
       // the gateway texts a new code; the old one stops working
-      update.gatewayRef = await this.#sms.start({ phone });
+      update.gatewayRef = await this.#sms.start({ phone, previous: session.gatewayRef });
       await this.#db.updateOtpSession(sessionId, update);
       return {
         sessionId,
         resendAfterSec: this.#resendAfterSec,
-        expiresInSec: secondsUntil(session.expiresAt, now)
+        expiresInSec: secondsUntil(session.expiresAt, now),
+        sms: this.#codeText(update)
       };
     }
     let code;

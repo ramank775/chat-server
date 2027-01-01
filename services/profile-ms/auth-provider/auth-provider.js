@@ -18,6 +18,7 @@
  * @property {string} sessionId
  * @property {number} resendAfterSec
  * @property {number} expiresInSec
+ * @property {{from: string, text: string}} [sms] what the code text looks like
  */
 
 /**

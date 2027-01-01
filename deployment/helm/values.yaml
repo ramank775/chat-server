@@ -24,8 +24,6 @@ imagePullSecrets: []
 #   VERIFYNOW_COUNTRIES (default 91)  with sms.sender verifynow
 #   MSG91_AUTH_KEY, MSG91_WIDGET_ID, MSG91_COUNTRIES (default 91)
 #                                     with sms.sender msg91
-#   MSG91_SMS_FROM, MSG91_SMS_TEXT    optional: what its text looks like, shown in the app
-#                                     (VERIFYNOW_SMS_… for verifynow)
 #   FCM_SERVICE_ACCOUNT_KEY           optional: push for Play builds
 secretName: vartalap
 
@@ -61,6 +59,7 @@ s3:
   baseDir: media
 
 # verifynow (launch), msg91, telegram (README, Testing without a SIM), sms-gate-app or mock
+# (gateways, a list from a file, is for docker-compose.prod.yml: the chart mounts none)
 sms:
   sender: verifynow
   gateUrl: https://api.sms-gate.app

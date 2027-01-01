@@ -1,6 +1,6 @@
 const { Option } = require('commander');
 const { OtpWidgetClient, RESPONSE } = require('@vendor/msg91');
-const { GatewayCodeSmsSender, addCodeTextOptions } = require('./gateway-code-sms-sender');
+const { GatewayCodeSmsSender } = require('./gateway-code-sms-sender');
 const { AuthError } = require('../auth-provider');
 
 /**
@@ -46,7 +46,7 @@ class Msg91SmsSender extends GatewayCodeSmsSender {
 }
 
 function addOptions(cmd) {
-  return addCodeTextOptions(cmd, 'msg91')
+  return cmd
     .option('--msg91-url <url>', 'MSG91 API base url', 'https://api.msg91.com')
     .addOption(new Option('--msg91-auth-key <key>', 'MSG91 auth key').env('MSG91_AUTH_KEY'))
     .addOption(new Option('--msg91-widget-id <id>', 'MSG91 OTP widget id').env('MSG91_WIDGET_ID'))

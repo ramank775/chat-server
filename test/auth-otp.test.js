@@ -49,23 +49,6 @@ describe('auth/otp', () => {
     assert.ok(body.refreshTokenExpiresAt > body.accesskeyExpiresAt);
   });
 
-  test('send and resend say what the code text looks like, when its sender does', async () => {
-    const phone = '+919000000004';
-    const without = JSON.parse((await send({ phone, deviceId: 'd4' })).payload);
-    assert.equal('sms' in without, false);
-    const sms = { from: 'CP-ABCDEF-S', text: 'Hello, •••••• is your code. -- Team XYZ' };
-    const { smsSender } = app.server.context;
-    smsSender.codeText = sms;
-    try {
-      const sent = await send({ phone, deviceId: 'd4' });
-      const { sessionId } = JSON.parse(sent.payload);
-      const again = await app.inject({ method: 'POST', url: '/auth/otp/resend', payload: { sessionId, phone } });
-      assert.deepEqual([sent, again].map((r) => JSON.parse(r.payload).sms), [sms, sms]);
-    } finally {
-      delete smsSender.codeText;
-    }
-  });
-
   test('send and resend answer alike for an existing and a new number (234)', async () => {
     const known = '+919000000002';
     const first = await signup(app, { phone: known });

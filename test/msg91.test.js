@@ -1,40 +1,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { Command } = require('commander');
-const msg91 = require('../services/profile-ms/auth-provider/sms-sender/msg91-sms-sender');
-const verifynow = require('../services/profile-ms/auth-provider/sms-sender/verifynow-sms-sender');
-
-const { Implementation: Msg91Sender } = msg91;
+const { Implementation: Msg91Sender } = require('../services/profile-ms/auth-provider/sms-sender/msg91-sms-sender');
+const { fakeMsg91 } = require('./helpers/fake-msg91');
 
 const PHONE = '+919000000001';
-
-/**
- * A stand-in MSG91 OTP Widget, answering as docs.msg91.com/otp-widget shows:
- * refusals are HTTP 200 with `type: error`.
- */
-async function fakeMsg91(t) {
-  const state = { calls: [], reply: null };
-  const server = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => { raw += chunk; });
-    req.on('end', () => {
-      const body = JSON.parse(raw);
-      state.calls.push({ method: req.method, path: req.url, authkey: req.headers.authkey, body });
-      const reply = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
-      if (state.reply) return reply(...state.reply);
-      if (req.url === '/api/v5/widget/sendOtp') return reply(200, { type: 'success', message: '35686b674f75' });
-      if (body.otp === '123456') return reply(200, { type: 'success', message: 'a.jwt' });
-      return reply(200, { code: 705, type: 'error', message: 'invalid otp' });
-    });
-  });
-  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-  t.after(() => server.close());
-  return { state, url: `http://127.0.0.1:${server.address().port}` };
-}
 
 function sender(url, extra = {}) {
   const logs = [];
@@ -115,26 +87,4 @@ test('reviewers, robots and other countries never reach MSG91 (decisions 280, 28
   await assert.rejects(sms.start({ phone: '+919999999999' }), { code: 'SMS_GATEWAY_ERROR' });
   await assert.rejects(sms.start({ phone: '+15550100123' }), { code: 'SMS_GATEWAY_ERROR' });
   assert.equal(state.calls.length, 0);
-});
-
-test('each gateway has the look of its own text, both parts or none (decision 424)', () => {
-  const made = (gateway, env) => {
-    const all = {
-      MSG91_AUTH_KEY: 'k', MSG91_WIDGET_ID: 'w', VERIFYNOW_CUSTOMER_ID: 'c', VERIFYNOW_PASSWORD: 'p', ...env
-    };
-    Object.assign(process.env, all);
-    try {
-      const options = gateway.addOptions(new Command()).parse([], { from: 'user' }).opts();
-      return new gateway.Implementation({ options, log: {} }).codeText;
-    } finally {
-      Object.keys(all).forEach((name) => delete process.env[name]);
-    }
-  };
-  const env = {
-    MSG91_SMS_FROM: 'CP-CInfoS-S', MSG91_SMS_TEXT: 'Hello, ••••••', VERIFYNOW_SMS_FROM: 'UTOMOB', VERIFYNOW_SMS_TEXT: 'Code ••••••'
-  };
-  assert.deepEqual(made(msg91, env), { from: 'CP-CInfoS-S', text: 'Hello, ••••••' });
-  assert.deepEqual(made(verifynow, env), { from: 'UTOMOB', text: 'Code ••••••' });
-  assert.equal(made(msg91, { MSG91_SMS_FROM: 'CP-CInfoS-S' }), undefined);
-  assert.equal(made(msg91, {}), undefined);
 });

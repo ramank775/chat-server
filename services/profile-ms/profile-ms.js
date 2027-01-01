@@ -822,8 +822,8 @@ class ProfileMs extends HttpServiceBase {
       sessionId: challenge.sessionId,
       resendAfterSec: challenge.resendAfterSec,
       expiresInSec: challenge.expiresInSec,
-      // the same for every number, an app reviewer's too; left out when unset
-      sms: this.context.smsSender.codeText
+      // by gateway and country only, an app reviewer's number too; left out when unset
+      sms: challenge.sms
     };
   }
 
@@ -850,8 +850,8 @@ class ProfileMs extends HttpServiceBase {
       sessionId: challenge.sessionId,
       resendAfterSec: challenge.resendAfterSec,
       expiresInSec: challenge.expiresInSec,
-      // the same for every number, an app reviewer's too; left out when unset
-      sms: this.context.smsSender.codeText
+      // by gateway and country only, an app reviewer's number too; left out when unset
+      sms: challenge.sms
     };
   }
 
