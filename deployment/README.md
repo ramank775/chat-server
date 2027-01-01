@@ -139,7 +139,7 @@ code after 30 seconds.
    used up nobody can sign in until you raise it.
 3. In `.env`: `SMS_SENDER=msg91`, `MSG91_AUTH_KEY` and `MSG91_WIDGET_ID`.
    `MSG91_COUNTRIES` works like `VERIFYNOW_COUNTRIES` above (default `91`).
-4. Also `OTP_HINT`: the sender and the words of that text. The app shows it
+4. Also `OTP_SMS_FROM` and `OTP_SMS_TEXT`: the sender and the words of that text. The app shows it
    where people type the code, so they know the text is ours. When the text
    changes, change it here; no app update.
 5. `docker compose -f docker-compose.prod.yml up -d`, then sign in with your
