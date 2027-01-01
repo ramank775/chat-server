@@ -24,6 +24,7 @@ imagePullSecrets: []
 #   VERIFYNOW_COUNTRIES (default 91)  with sms.sender verifynow
 #   MSG91_AUTH_KEY, MSG91_WIDGET_ID, MSG91_COUNTRIES (default 91)
 #                                     with sms.sender msg91
+#   OTP_HINT                          optional: what the code text looks like, shown in the app
 #   FCM_SERVICE_ACCOUNT_KEY           optional: push for Play builds
 secretName: vartalap
 
