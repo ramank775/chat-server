@@ -15,6 +15,5 @@ COPY . /app/
 # decision 322: `docker compose exec app vartalap status`
 RUN ln -s /app/bin/vartalap.js /usr/local/bin/vartalap
 
-# last, so a new tag never rebuilds the npm layer
-ARG VERSION=dev
-ENV APP_VERSION=$VERSION
+# `/health` and `vartalap status` say which commit runs: no image without one
+RUN node -e "if (!require('/app/libs/git-hash').GIT_HASH) throw new Error('no commit found: build from a git clone')"

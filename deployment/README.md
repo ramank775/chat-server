@@ -156,6 +156,8 @@ docker compose -f docker-compose.prod.yml pull app
 docker compose -f docker-compose.prod.yml up -d
 ```
 
+`/health` then answers the new release's commit ([Status](#status)).
+
 Phones reconnect by themselves. Nothing is lost while the server is down: senders keep messages
 queued, and what the server already acknowledged is in Postgres.
 
@@ -278,15 +280,21 @@ docker compose -f docker-compose.prod.yml exec app vartalap status
 ```
 
 ```
-Server      v3.2.0, up 3d 4h 12m (node v22.24.0, pg)
+Server      aaa1c060b8c4b3249d68e240cc7788e6ef6cf284, up 3d 4h 12m (node v22.24.0, pg)
 Users       1234 (+12 in 24h, +80 in 7 days), 5 deleted
 Devices     1180 signed in, 87 connected, 40 with the app open
 App builds  101: 60, 100: 27
 ```
 
 App builds count the phones connected right now. `--json` prints the same as JSON. It reads
-`/_internal/status`, which only answers inside the container. Images built without a release
-tag show `dev` as the version.
+`/_internal/status`, which only answers inside the container.
+
+The version is the git commit the image was built from. `/health` has it from outside too:
+
+```bash
+curl https://<your api host>/health
+# {"status":"ok","version":"<commit>"}
+```
 
 ## Logs
 
