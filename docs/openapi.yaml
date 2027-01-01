@@ -789,12 +789,15 @@ paths:
           description: RATE_LIMITED
   /v3.0/keys/{userId}/claim:
     post:
-      summary: Atomically claim one one-time prekey from a device generation
+      summary: Atomically claim one one-time prekey from one device, or from each of the user's
       description: >-
         AUTH_CONTRACT 17.3. Returns the public bundle and preKey:{id,publicKey},
         or preKey:null when exhausted. Clients verify signatures and identity
         trust; they never fall back to plaintext. A stale generation requires
         refetching the directory and applying the identity-trust policy.
+        Without deviceId and generation it claims one from every device the user
+        has, and answers {devices:[...]}, empty when none has keys: one request
+        for a first message instead of the directory and then this.
       security:
         - bearerAuth: []
       parameters:
@@ -810,7 +813,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [deviceId, generation]
+              description: deviceId and generation together, or neither
               properties:
                 deviceId:
                   type: string
@@ -824,7 +827,7 @@ paths:
                   description: Adds quantumPreKey (null when there is none) to the bundle
       responses:
         '200':
-          description: Public device bundle plus preKey (object or null)
+          description: Public device bundle plus preKey (object or null), or devices, a list of them
         '400':
           description: Invalid account id, device id or generation
         '401':
