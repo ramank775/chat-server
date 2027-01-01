@@ -3,10 +3,9 @@
     "id": "msg91-india",
     "gateway": "msg91",
     "countries": ["91"],
-    "widgetId": "",
     "sms": {
-      "from": "CP-ABCDEF-S",
-      "text": "Hello, •••••• is your code. Team XYZ"
+      "from": "CP-CInfoS-S",
+      "text": "Hello, •••••• is the code to log into your InfoT Portal account. -- Team CPaaS Info"
     }
   }
 ]

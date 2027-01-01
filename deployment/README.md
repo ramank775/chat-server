@@ -146,22 +146,27 @@ code after 30 seconds.
 
 ## Several SMS gateways
 
-`SMS_SENDER=gateways` takes them from a list, `config/otp/gateways.json`
-(git ignores it). Copy `gateways.example.json` and edit it:
+`SMS_SENDER=gateways` takes them from a list, `config/otp/gateways.json`, which
+git ignores. Start from the sample: MSG91 for India with the look of its default
+text, its `MSG91_AUTH_KEY` and `MSG91_WIDGET_ID` from `.env`.
+
+```bash
+cp config/otp/gateways.example.json config/otp/gateways.json
+```
+
+A second one in the list:
 
 ```json
-[
   {
-    "id": "msg91-india",
+    "id": "msg91-nepal",
     "gateway": "msg91",
-    "countries": ["91"],
+    "countries": ["977"],
     "widgetId": "…",
     "sms": {
-      "from": "CP-ABCDEF-S",
+      "from": "ABCDEF",
       "text": "Hello, •••••• is your code. Team XYZ"
     }
   }
-]
 ```
 
 - `id`: your name for it, and what the log says. `gateway`: `msg91` or `verifynow`.
