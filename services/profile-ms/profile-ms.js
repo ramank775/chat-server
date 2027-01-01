@@ -24,7 +24,7 @@ const { validateUsername } = require('./username');
 const {
   PRESENCE, PRESENCE_LISTED, PRESENCE_USERS_MAX, canSee
 } = require('./presence');
-const { bundleSchema, publicBundle, publishKeys, claimKeys } = require('./device-keys');
+const { bundleSchema, publicBundle, publishKeys, claimKeys, claimAll } = require('./device-keys');
 const {
   DISCOVERABILITY,
   DEFAULT_DISCOVERABILITY,
@@ -466,10 +466,10 @@ class ProfileMs extends HttpServiceBase {
       validate: {
         params: Joi.object({ userId: Joi.string().pattern(/^[0-9a-f]{9}$/).required() }),
         payload: Joi.object({
-          deviceId: Joi.string().max(256).required(),
-          generation: Joi.string().uuid().required(),
+          deviceId: Joi.string().max(256),
+          generation: Joi.string().uuid(),
           quantum: Joi.boolean()
-        }).required()
+        }).and('deviceId', 'generation').required()
       }
     });
 
@@ -929,7 +929,9 @@ class ProfileMs extends HttpServiceBase {
   async claimDeviceKeys(req) {
     await this.keyLookupBudget(req);
     const { deviceId, generation, quantum } = req.payload;
-    return claimKeys(this.context.authDB, req.params.userId, deviceId, generation, quantum);
+    return deviceId
+      ? claimKeys(this.context.authDB, req.params.userId, deviceId, generation, quantum)
+      : claimAll(this.context.authDB, req.params.userId, quantum);
   }
 
   async sessionRevoke(req) {

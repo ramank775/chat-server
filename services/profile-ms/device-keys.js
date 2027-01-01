@@ -92,9 +92,10 @@ async function publishKeys(db, userId, deviceId, bundle) {
   });
 }
 
+// [generation]: of the keys the caller was shown; without one, whatever there is.
 async function claimKeys(db, userId, deviceId, generation, quantum) {
   return changeKeys(db, userId, deviceId, (current) => {
-    if (!current || current.generation !== generation) {
+    if (!current || (generation && current.generation !== generation)) {
       throw new AuthError(404, 'KEYS_NOT_FOUND', 'This device key generation is unavailable');
     }
     const [preKey, ...remaining] = current.preKeys;
@@ -105,4 +106,16 @@ async function claimKeys(db, userId, deviceId, generation, quantum) {
   });
 }
 
-module.exports = { bundleSchema, publicBundle, publishKeys, claimKeys };
+// A first message in one request (decision 401): a key of each of their phones.
+async function claimAll(db, userId, quantum) {
+  const records = await db.listDeviceKeys(userId);
+  const claims = await Promise.all(records.map(({ deviceId }) =>
+    claimKeys(db, userId, deviceId, null, quantum).catch((error) => {
+      // signed out since the list was read
+      if (error.code === 'KEYS_NOT_FOUND') return null;
+      throw error;
+    })));
+  return { devices: claims.filter(Boolean) };
+}
+
+module.exports = { bundleSchema, publicBundle, publishKeys, claimKeys, claimAll };

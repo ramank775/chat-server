@@ -203,6 +203,29 @@ test('only a caller that asks is told of a quantum key: older apps refuse unknow
   assert.equal('quantumPreKey' in (await inject('PUT', '/keys/me', bundle(1), BOB)).json(), false);
 });
 
+test('without a device a claim takes a key of each, in one request (401)', async (t) => {
+  const { db, inject } = await serviceHarness(t);
+  const url = `/keys/${ALICE}/claim`;
+  const claim = async (body) => (await inject('POST', url, body, BOB)).json().devices;
+  assert.deepEqual(await claim({}), []);
+  const key = quantumPreKey(1);
+  const published = (await inject('PUT', '/keys/me', { ...bundle(2), quantumPreKey: key })).json();
+  await publishKeys(db, ALICE, 'tablet', bundle(1));
+  const byId = (devices) => Object.fromEntries(devices.map((d) => [d.deviceId, d]));
+  const first = byId(await claim({ quantum: true }));
+  assert.deepEqual(Object.keys(first).sort(), ['a', 'tablet']);
+  assert.deepEqual([first.a.preKey.id, first.a.quantumPreKey], [0, key]);
+  assert.equal(first.a.generation, published.generation);
+  assert.deepEqual([first.tablet.preKey.id, first.tablet.quantumPreKey], [0, null]);
+  const second = byId(await claim({}));
+  assert.equal('quantumPreKey' in second.a, false);
+  assert.deepEqual([second.a.preKey.id, second.tablet.preKey], [1, null]);
+  // one of the two alone is a mistake, not a claim of all
+  assert.equal((await inject('POST', url, { deviceId: 'a' }, BOB)).statusCode, 400);
+  assert.equal((await inject('POST', url, { generation: published.generation }, BOB)).statusCode, 400);
+  assert.equal((await inject('POST', '/keys/00000000f/claim', {}, BOB)).statusCode, 404);
+});
+
 test('account deletion removes every published device; racing registration cleans itself up', async (t) => {
   const { db, inject, users } = await serviceHarness(t);
   await inject('PUT', '/keys/me', bundle(1));
